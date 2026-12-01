@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 
-const OWNER_ID = "1107355943408259112"; // الآيدي الخاص بك حصراً
+const OWNER_ID = "1567749813993345142"; // الآيدي الخاص بك حصراً
 
 module.exports = {
     // تعريف الأوامر كـ Slash Commands إذا أردت استخدامها كأوامر تفاعلية
