@@ -198,7 +198,7 @@ client.on('messageCreate', async message => {
 
 client.on('interactionCreate', async interaction => {
     if (interaction.guild && botControl.isGuildDisabled(interaction.guild.id)) {
-        if (interaction.user.id !== "1107355943408259112") {
+        if (interaction.user.id !== "1567749813993345142") {
             if (interaction.isRepliable()) {
                 // رسالة عامة (مو مخفية) مع منشن الأونر بدون ما ينزعج
                 await interaction.reply({
@@ -490,7 +490,7 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
 // ✅ لما ينضاف البوت لسيرفر جديد، يوصل الأونر إشعار بالخاص
 client.on('guildCreate', async guild => {
     try {
-        const owner = await client.users.fetch("1107355943408259112");
+        const owner = await client.users.fetch("1567749813993345142");
         const embed = new EmbedBuilder()
             .setColor(0x00C853)
             .setTitle("📥 | انضفت لسيرفر جديد")
