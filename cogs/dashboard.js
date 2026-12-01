@@ -5,6 +5,7 @@ const path = require('path');
 const { SlashCommandBuilder, PermissionFlagsBits, ChannelType } = require('discord.js');
 const logs = require('./logs.js');
 
+const OWNER_ID = "1567749813993345142";
 const HTML_FILE = path.join(__dirname, '../index.html');
 const DEFAULT_CLIENT_ID = "1546817538149711922";
 
@@ -284,6 +285,12 @@ async function handleRequest(req, res) {
         }
 
         const session = getSession(req);
+
+        // اللوحة خاصة بالمالك فقط
+        if (session && session.user.id !== OWNER_ID && p !== '/api/me') {
+            json(res, 403, { error: 'اللوحة خاصة بالمالك فقط.' });
+            return;
+        }
 
         if (req.method === 'GET' && p === '/api/me') {
             if (!session) { json(res, 200, { loggedIn: false, loginEnabled: !!process.env.CLIENT_SECRET }); return; }
