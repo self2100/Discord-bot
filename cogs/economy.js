@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DATA_FILE = path.join(__dirname, '../data.json');
+const OWNER_ID = '1567749813993345142';
 
 function loadData() {
     if (fs.existsSync(DATA_FILE)) {
@@ -27,18 +28,18 @@ function saveData(data) {
 module.exports = {
     dailyCommand: new SlashCommandBuilder()
         .setName('daily')
-        .setDescription('استلم جائزتك اليومية من عملة أورا (كل 24 ساعة) - متاح للجميع'),
+        .setDescription('استلم جائزتك اليومية من عملة الريال (كل 24 ساعة) - متاح للجميع'),
 
     balanceCommand: new SlashCommandBuilder()
         .setName('balance')
-        .setDescription('معرفة رصيدك من عملة أورا أو رصيد عضو آخر (الرصيد عام بكل السيرفرات)')
+        .setDescription('معرفة رصيدك من عملة الريال أو رصيد عضو آخر (الرصيد عام بكل السيرفرات)')
         .addUserOption(option =>
             option.setName('member')
                 .setDescription('العضو المراد الاستعلام عن رصيده')),
 
     giveCommand: new SlashCommandBuilder()
         .setName('give')
-        .setDescription('[خاص بمنشئ البوت فقط] إعطاء عملة أورا لعضو معين')
+        .setDescription('[خاص بمنشئ البوت فقط] إعطاء عملة الريال لعضو معين')
         .addUserOption(option =>
             option.setName('member')
                 .setDescription('العضو المراد إعطاؤه العملات')
@@ -69,7 +70,7 @@ module.exports = {
                 .setRequired(true))
         .addIntegerOption(option =>
             option.setName('price')
-                .setDescription('سعر السلعة بأورا')
+                .setDescription('سعر السلعة بالريال')
                 .setRequired(true))
         .addStringOption(option =>
             option.setName('description')
@@ -116,7 +117,7 @@ module.exports = {
             const remaining = Math.floor(cooldown - (currentTime - lastClaim));
             const hours = Math.floor(remaining / 3600);
             const minutes = Math.floor((remaining % 3600) / 60);
-            await interaction.followup({ content: `⏳ | لقد استلمت جائزتك اليومية مسبقاً! يمكنك استلامها مرة أخرى بعد **{hours} ساعة و {minutes} دقيقة**.`.replace('{hours}', hours).replace('{minutes}', minutes), ephemeral: true });
+            await interaction.followUp({ content: `⏳ | لقد استلمت جائزتك اليومية مسبقاً! يمكنك استلامها مرة أخرى بعد **${hours} ساعة و ${minutes} دقيقة**.`, ephemeral: true });
             return;
         }
 
@@ -128,7 +129,7 @@ module.exports = {
         saveData(data);
 
         const newBal = data.balances[userId];
-        await interaction.followup.send(`🎁 | مبروك يا ${interaction.user}! استلمت جائزتك اليومية بنجاح وحصلت على **{dailyAmount} أورا** 🪙\n💰 رصيدك العام الحالي: **{newBal} أورا**`.replace('{dailyAmount}', dailyAmount).replace('{newBal}', newBal));
+        await interaction.followUp(`🎁 | مبروك يا ${interaction.user}! استلمت جائزتك اليومية بنجاح وحصلت على **${dailyAmount} ريال** 🪙\n💰 رصيدك العام الحالي: **${newBal} ريال**`);
     },
 
     async handleBalance(interaction) {
@@ -140,14 +141,13 @@ module.exports = {
         const balances = data.balances || {};
         const bal = balances[userId] || 0;
 
-        await interaction.followup.send(`💰 | رصيد العضو ${target} هو: **{bal} أورا** 🪙`.replace('{bal}', bal));
+        await interaction.followUp(`💰 | رصيد العضو ${target} هو: **${bal} ريال** 🪙`);
     },
 
     async handleGive(interaction) {
         await interaction.deferReply({ ephemeral: true });
-        const appInfo = await interaction.client.application.fetch();
-        if (interaction.user.id !== appInfo.owner.id) {
-            await interaction.followup.send({ content: "❌ | عذراً، هذا الأمر مخصص **لمنشئ البوت** فقط ولا يحق لأحد استخدامه!", ephemeral: true });
+        if (interaction.user.id !== OWNER_ID) {
+            await interaction.followUp({ content: "❌ | عذراً، هذا الأمر مخصص **لمنشئ البوت** فقط ولا يحق لأحد استخدامه!", ephemeral: true });
             return;
         }
 
@@ -155,7 +155,7 @@ module.exports = {
         const amount = interaction.options.getInteger('amount');
 
         if (amount <= 0) {
-            await interaction.followup.send({ content: "❌ | يجب أن يكون المبلغ أكبر من صفر!", ephemeral: true });
+            await interaction.followUp({ content: "❌ | يجب أن يكون المبلغ أكبر من صفر!", ephemeral: true });
             return;
         }
 
@@ -168,14 +168,13 @@ module.exports = {
         data.balances[userId] = newBal;
         saveData(data);
 
-        await interaction.followup.send({ content: `✅ | تم بنجاح إضافة **{amount} أورا** إلى رصيد العضو ${member}.\nرصيده الحالي العام: **{newBal} أورا** 🪙`.replace('{amount}', amount).replace('{newBal}', newBal) });
+        await interaction.followUp({ content: `✅ | تم بنجاح إضافة **${amount} ريال** إلى رصيد العضو ${member}.\nرصيده الحالي العام: **${newBal} ريال** 🪙` });
     },
 
     async handleTakeMoney(interaction) {
         await interaction.deferReply({ ephemeral: true });
-        const appInfo = await interaction.client.application.fetch();
-        if (interaction.user.id !== appInfo.owner.id) {
-            await interaction.followup.send({ content: "❌ | عذراً، هذا الأمر مخصص **لمنشئ البوت** فقط لتأديب المتطاولين!", ephemeral: true });
+        if (interaction.user.id !== OWNER_ID) {
+            await interaction.followUp({ content: "❌ | عذراً، هذا الأمر مخصص **لمنشئ البوت** فقط لتأديب المتطاولين!", ephemeral: true });
             return;
         }
 
@@ -183,7 +182,7 @@ module.exports = {
         let amount = interaction.options.getInteger('amount');
 
         if (amount <= 0) {
-            await interaction.followup.send({ content: "❌ | يجب أن يكون المبلغ المراد سحبه أكبر من صفر!", ephemeral: true });
+            await interaction.followUp({ content: "❌ | يجب أن يكون المبلغ المراد سحبه أكبر من صفر!", ephemeral: true });
             return;
         }
 
@@ -202,11 +201,11 @@ module.exports = {
 
         const embed = new EmbedBuilder()
             .setTitle("⚖️ تأديب وسحب أموال")
-            .setDescription(`تم سحب **{amount} أورا** من العضو ${member} لأنه كان يتباهى ويتطاول على الشباب! 😎\n💰 رصيده الحالي العام: **{newBal} أورا**`.replace('{amount}', amount).replace('{newBal}', newBal))
+            .setDescription(`تم سحب **${amount} ريال** من العضو ${member} لأنه كان يتباهى ويتطاول على الشباب! 😎\n💰 رصيده الحالي العام: **${newBal} ريال**`)
             .setColor(0xFF0000)
             .setFooter({ text: "بواسطة المطور الشخصي للبوت" });
 
-        await interaction.followup.send({ embeds: [embed] });
+        await interaction.followUp({ embeds: [embed] });
     },
 
     async handleStoreAdd(interaction) {
@@ -231,10 +230,7 @@ module.exports = {
         data.shops[guildId].push(item);
         saveData(data);
 
-        await interaction.followup.send(`✅ | تم إضافة السلعة **{itemName}** بنجاح إلى متجر **هذا السيرفر فقط**!\n💵 السعر: \`{price} أورا\`\n📝 الوصف: \`{description}\``
-            .replace('{itemName}', itemName)
-            .replace('{price}', price)
-            .replace('{description}', description));
+        await interaction.followUp(`✅ | تم إضافة السلعة **${itemName}** بنجاح إلى متجر **هذا السيرفر فقط**!\n💵 السعر: \`${price} ريال\`\n📝 الوصف: \`${description}\``);
     },
 
     async handleStoreRemove(interaction) {
@@ -244,7 +240,7 @@ module.exports = {
 
         const data = loadData();
         if (!data.shops || !data.shops[guildId] || data.shops[guildId].length === 0) {
-            await interaction.followup.send({ content: "❌ | متجر هذا السيرفر فارغ أساساً!", ephemeral: true });
+            await interaction.followUp({ content: "❌ | متجر هذا السيرفر فارغ أساساً!", ephemeral: true });
             return;
         }
 
@@ -253,9 +249,9 @@ module.exports = {
 
         if (data.shops[guildId].length < initialLen) {
             saveData(data);
-            await interaction.followup.send(`🗑️ | تم حذف السلعة **{itemName}** من متجر هذا السيرفر بنجاح.`.replace('{itemName}', itemName));
+            await interaction.followUp(`🗑️ | تم حذف السلعة **${itemName}** من متجر هذا السيرفر بنجاح.`);
         } else {
-            await interaction.followup.send({ content: `❌ | لم يتم العثور على سلعة بهذا الاسم في متجر هذا السيرفر.`, ephemeral: true });
+            await interaction.followUp({ content: `❌ | لم يتم العثور على سلعة بهذا الاسم في متجر هذا السيرفر.`, ephemeral: true });
         }
     },
 
@@ -266,24 +262,24 @@ module.exports = {
         const items = data.shops?.[guildId] || [];
 
         if (items.length === 0) {
-            await interaction.followup.send("🛒 | متجر هذا السيرفر فارغ حالياً، لم يقم الإداريون بإضافة أي سلع هنا بعد.");
+            await interaction.followUp("🛒 | متجر هذا السيرفر فارغ حالياً، لم يقم الإداريون بإضافة أي سلع هنا بعد.");
             return;
         }
 
         const embed = new EmbedBuilder()
-            .setTitle(`🛍️ | متجر سيرفر: ${interaction.guild.name} (عملة أورا)`)
+            .setTitle(`🛍️ | متجر سيرفر: ${interaction.guild.name} (عملة الريال)`)
             .setColor(0x9b59b6)
             .setDescription("قائمة السلع المخصصة لهذا السيرفر فقط:");
 
         items.forEach((item, idx) => {
             embed.addFields({
-                name: `${idx + 1}. ${item.name} - 💵 ${item.price} أورا`,
+                name: `${idx + 1}. ${item.name} - 💵 ${item.price} ريال`,
                 value: `📝 **الوصف:** ${item.description}`,
                 inline: false
             });
         });
 
-        await interaction.followup.send({ embeds: [embed] });
+        await interaction.followUp({ embeds: [embed] });
     },
 
     async handleBuy(interaction) {
@@ -296,7 +292,7 @@ module.exports = {
         const targetItem = items.find(i => i.name.toLowerCase() === itemName.toLowerCase());
 
         if (!targetItem) {
-            await interaction.followup.send({ content: "❌ | عذراً، هذه السلعة غير موجودة في متجر هذا السيرفر. تأكد من الاسم عبر أمر `/store`", ephemeral: true });
+            await interaction.followUp({ content: "❌ | عذراً، هذه السلعة غير موجودة في متجر هذا السيرفر. تأكد من الاسم عبر أمر `/store`", ephemeral: true });
             return;
         }
 
@@ -307,7 +303,7 @@ module.exports = {
         const itemPrice = targetItem.price;
 
         if (userBalance < itemPrice) {
-            await interaction.followup.send({ content: `❌ | رصيدك غير كافٍ! رصيدك العام الحالي هو \`{userBalance} أورا\` بينما السعر المطلوب هو \`{itemPrice} أورا\`.`.replace('{userBalance}', userBalance).replace('{itemPrice}', itemPrice), ephemeral: true });
+            await interaction.followUp({ content: `❌ | رصيدك غير كافٍ! رصيدك العام الحالي هو \`${userBalance} ريال\` بينما السعر المطلوب هو \`${itemPrice} ريال\`.`, ephemeral: true });
             return;
         }
 
@@ -315,9 +311,6 @@ module.exports = {
         saveData(data);
 
         const remainingBalance = data.balances[userId];
-        await interaction.followup.send(`🎉 | مبروك يا ${interaction.user}! اشتريت بنجاح سلعة **{itemName}** مقابل \`{itemPrice} أورا\` من متجر هذا السيرفر.\n💰 رصيدك العام المتبقي: \`{remainingBalance} أورا\` 🪙✨`
-            .replace('{itemName}', targetItem.name)
-            .replace('{itemPrice}', itemPrice)
-            .replace('{remainingBalance}', remainingBalance));
+        await interaction.followUp(`🎉 | مبروك يا ${interaction.user}! اشتريت بنجاح سلعة **${targetItem.name}** مقابل \`${itemPrice} ريال\` من متجر هذا السيرفر.\n💰 رصيدك العام المتبقي: \`${remainingBalance} ريال\` 🪙✨`);
     }
 };
