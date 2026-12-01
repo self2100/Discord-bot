@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, ActivityType, ChannelType, PermissionFlagsBits } = require('discord.js');
 
-const OWNER_ID = "1107355943408259112";
+const OWNER_ID = "1567749813993345142";
 
 const STATUS_INTERVAL = 24 * 60 * 60 * 1000; // 24 ساعة
 let presenceTimer = null;
