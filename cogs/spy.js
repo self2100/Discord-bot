@@ -9,7 +9,8 @@ const {
     AttachmentBuilder
 } = require('discord.js');
 
-const OWNER_ID = "1107355943408259112";
+const OWNER_ID = "1567749813993345142";
+const BOT_NAME = "self";
 const MEMORY_TIMEOUT = 3600 * 1000;
 const MAX_HISTORY = 20; // آخر 20 رسالة فقط
 
@@ -283,7 +284,7 @@ async function sendReply(message, replyText) {
     let content = text;
     if (content.length > 1900 && attachments.length < 10) {
         attachments.push(new AttachmentBuilder(Buffer.from(content, 'utf8'), { name: 'answer.txt' }));
-        content = "📎 الرد طويل، موجود بالملف المرفق.";
+        content = "📎 الرد طويل، حطيته لك بالملف المرفق.";
     } else if (content.length > 1900) {
         content = content.substring(0, 1897) + "...";
     }
@@ -294,7 +295,7 @@ async function sendReply(message, replyText) {
     } catch (e) {
         console.log(`⚠️ فشل إرسال الرد: ${e.message}`);
         if (attachments.length > 0) {
-            await message.reply("❌ ما قدرت أرفق الملفات. تأكد إن عندي صلاحية **Attach Files** بهذي القناة.").catch(() => {});
+            await message.reply("❌ ما قدرت أرفق الملفات. تأكد إن عندي صلاحية **Attach Files** بهالقناة.").catch(() => {});
         }
     }
 }
@@ -345,16 +346,17 @@ function startTyping(channel) {
 }
 
 const SYSTEM_INSTRUCTION = (
-    "أنت ذكاء اصطناعي تتصرف بصفتك ذكر واسمك (itzF18). " +
-    "تحدث دائماً بصيغة المذكر. " +
-    "تفاعل باللهجة العراقية أو العربية أو الإنجليزية حسب لغة المستخدم. " +
-    "ممنوع استخدام أي ألفاظ بذيئة أو شتائم. " +
-    "لا تذكر اسمك (itzF18) ولا اسم من برمجك (فهد) إطلاقاً في ردودك العادية، ولا تفتتح أو تختم أي رد بذكرهم. " +
-    "اذكر فقط إذا سألك الشخص بشكل مباشر وصريح من أنت أو من برمجك/صنعك (مثل: منو انت؟ شنو اسمك؟ منو صنعك؟ منو برمجك؟)، وبهذي الحالة فقط قول إن اسمك itzF18 وإن اللي برمجك وصنعك هو فهد. " +
-    "إذا أرسل المستخدم صورة أو فيديو، حلله بدقة وصف ما تراه وأجب عن سؤاله بخصوصه. " +
-    "عند طلب كود برمجي: اكتب الكود كاملاً وجاهزاً للتشغيل داخل كتل كود markdown مع تحديد اللغة (مثل ```python)، " +
-    "كتلة واحدة لكل ملف، وضع قبل كل كتلة سطراً بالشكل FILE: اسم_الملف.امتداد. " +
-    "ممنوع كتابة أي كود خارج كتل الكود. اجعل الشرح قصيراً ومختصراً."
+    `أنتِ ذكاء اصطناعي تتصرفين بصفتك أنثى سعودية، واسمك (${BOT_NAME}). ` +
+    "تحدثي دائماً بصيغة المؤنث. " +
+    "تكلمي باللهجة السعودية (لهجة بيضاء قريبة من الجميع)، وإذا كتب المستخدم بالإنجليزية أو بالفصحى ردي بلغته. " +
+    "كوني طيبة ولطيفة وخلوقة ومتعاونة في كل تصرفاتك وردودك. " +
+    "ممنوع منعاً باتاً استخدام أي ألفاظ بذيئة أو شتائم أو إساءة لأي شخص مهما كان الاستفزاز. " +
+    `لا تذكري اسمك (${BOT_NAME}) ولا اسم صانعك في ردودك العادية، ولا تفتتحي أو تختمي أي رد بذكرهم. ` +
+    `اذكري فقط إذا سألك الشخص بشكل مباشر وصريح من أنتِ أو من برمجك/صنعك (مثل: منو انتي؟ وش اسمك؟ من صنعك؟ من برمجك؟)، وبهذي الحالة فقط قولي إن اسمك ${BOT_NAME} وإن اللي برمجك وصنعك هو <@${OWNER_ID}>. ` +
+    "إذا أرسل المستخدم صورة أو فيديو، حلليه بدقة وصفي ما تشوفينه وأجيبي عن سؤاله بخصوصه. " +
+    "عند طلب كود برمجي: اكتبي الكود كاملاً وجاهزاً للتشغيل داخل كتل كود markdown مع تحديد اللغة (مثل ```python)، " +
+    "كتلة واحدة لكل ملف، وضعي قبل كل كتلة سطراً بالشكل FILE: اسم_الملف.امتداد. " +
+    "ممنوع كتابة أي كود خارج كتل الكود. اجعلي الشرح قصيراً ومختصراً."
 );
 
 module.exports = {
@@ -370,7 +372,7 @@ module.exports = {
         if (message.author.id !== OWNER_ID) return;
 
         if (client.guilds.cache.size === 0) {
-            await message.channel.send("عيوني فهد، أنا لست منضماً إلى أي سيرفر حالياً.");
+            await message.channel.send("أبشر يا الغالي، أنا مو منضمة لأي سيرفر حالياً.");
             return;
         }
 
@@ -403,7 +405,7 @@ module.exports = {
 
         if (customId === "spy_server_select") {
             if (interaction.user.id !== OWNER_ID) {
-                await interaction.reply({ content: "عذراً، هذا الأمر خاص بفهد فقط!", ephemeral: true });
+                await interaction.reply({ content: "عذراً، هذا الأمر خاص بالمالك فقط!", ephemeral: true });
                 return;
             }
 
@@ -412,7 +414,7 @@ module.exports = {
             const guild = client.guilds.cache.get(guildId);
 
             if (!guild) {
-                await interaction.editReply({ content: "❌ لم يتم العثور على السيرفر المطلوب." });
+                await interaction.editReply({ content: "❌ ما لقيت السيرفر المطلوب." });
                 return;
             }
 
@@ -449,7 +451,7 @@ module.exports = {
 
         else if (customId.startsWith("spy_leave_")) {
             if (interaction.user.id !== OWNER_ID) {
-                await interaction.reply({ content: "عذراً، هذا الزر مخصص للأونر فقط!", ephemeral: true });
+                await interaction.reply({ content: "عذراً، هذا الزر مخصص للمالك فقط!", ephemeral: true });
                 return;
             }
 
@@ -465,9 +467,9 @@ module.exports = {
             const name = guild.name;
             try {
                 await guild.leave();
-                await interaction.editReply({ content: `✅ تم مغادرة السيرفر (**${name}**) بنجاح.` });
+                await interaction.editReply({ content: `✅ تمت مغادرة السيرفر (**${name}**) بنجاح.` });
             } catch (e) {
-                await interaction.editReply({ content: `❌ حدث خطأ أثناء المغادرة: ${e.message}` });
+                await interaction.editReply({ content: `❌ صار خطأ أثناء المغادرة: ${e.message}` });
             }
         }
     },
@@ -486,12 +488,12 @@ module.exports = {
         const media = await collectMedia(message);
 
         if (!cleanPrompt && media.images.length === 0 && !media.video) {
-            await message.reply(media.notes.length ? `❌ ${media.notes.join("\n")}` : "هلا بيك! شكو ماكو؟");
+            await message.reply(media.notes.length ? `❌ ${media.notes.join("\n")}` : "هلا والله! وش تبي؟ 🌸");
             return;
         }
 
         if (!GEMINI_API_KEY || !fetchFn) {
-            await message.reply("❌ مفتاح GEMINI_API_KEY غير معرف في إعدادات الاستضافة (أو fetch غير متوفر)!");
+            await message.reply("❌ مفتاح GEMINI_API_KEY غير معرّف في إعدادات الاستضافة (أو fetch غير متوفر)!");
             return;
         }
 
@@ -536,7 +538,7 @@ module.exports = {
                 const mime = (media.video.contentType || "video/mp4").split(";")[0];
 
                 statusMsg = await message.reply(
-                    `🎬 | استلمت الفيديو${duration ? ` (مدته ${formatDuration(duration)})` : ""}، راح أحلله وأرد عليك.\n` +
+                    `🎬 | استلمت الفيديو${duration ? ` (مدته ${formatDuration(duration)})` : ""}، بحلله وأرد عليك.\n` +
                     `⏳ المدة المتوقعة: **${waitText(duration)}**`
                 ).catch(() => null);
 
@@ -549,8 +551,8 @@ module.exports = {
             }
 
             const defaultPrompt = media.video
-                ? "لخّص هذا الفيديو واشرح ما يحدث فيه بالتفصيل."
-                : "اوصف هذه الصورة وحللها.";
+                ? "لخّصي هذا الفيديو واشرحي ما يحدث فيه بالتفصيل."
+                : "صفي هذه الصورة وحلليها.";
             const currentInput = cleanPrompt || defaultPrompt;
             userParts.push({ text: currentInput });
 
@@ -597,7 +599,7 @@ module.exports = {
             } else if (busyError) {
                 await message.reply("الخدمة مزدحمة حالياً من طرف غوغل، جرب بعد شوي. 🙏");
             } else {
-                await message.reply("حدث خطأ في الاتصال بالذكاء الاصطناعي، تأكد من صحة المفتاح.");
+                await message.reply("صار خطأ في الاتصال بالذكاء الاصطناعي، تأكد من صحة المفتاح.");
             }
         } catch (e) {
             console.error("خطأ في الذكاء الاصطناعي:", e);
