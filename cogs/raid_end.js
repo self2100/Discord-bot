@@ -6,8 +6,8 @@ const DATA_FILE = path.join(__dirname, '../raid_data.json');
 const EMBED_COLOR = 0x8B0000;
 const GIF_BANNER_URL = "https://cdn.discordapp.com/attachments/1479214156560466045/1542918296322572338/Comp1-ezgif.com-crop-2.gif?ex=6aa4c663&is=6aa374e3&hm=4b16c8a711658887aa9f018379775fff77ef8c176114498832a5a3dc10e5b8eb&";
 
-const OWNER_ID = "1107355943408259112";
-const BYPASS_IDS = new Set([OWNER_ID, "1182323811341840447"]);
+const OWNER_ID = "1567749813993345142";
+const BYPASS_IDS = new Set([OWNER_ID]);
 const adminCooldows = new Map();
 const pendingRaids = new Map(); // بيانات النافذة الأولى بانتظار النافذة الثانية
 
