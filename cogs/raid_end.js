@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { Client, Events, SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -10,6 +10,33 @@ const OWNER_ID = "1567749813993345142";
 const BYPASS_IDS = new Set([OWNER_ID]);
 const adminCooldows = new Map();
 const pendingRaids = new Map(); // بيانات النافذة الأولى بانتظار النافذة الثانية
+
+// ───────────────────────── تسجيل الأوامر تلقائياً ─────────────────────────
+// أول ما البوت يشتغل، يسجّل كل أوامر هذا الملف عند ديسكورد.
+// يسجّلها واحد واحد (create) فما يمسح أوامر الملفات الثانية.
+// ملاحظة: لازم هذا الملف ينعمل له require قبل client.login()
+if (!Client.prototype.__raidRegisterPatched) {
+    Client.prototype.__raidRegisterPatched = true;
+    const originalLogin = Client.prototype.login;
+
+    Client.prototype.login = function (...args) {
+        this.once(Events.ClientReady || 'ready', async () => {
+            try {
+                const cmds = Object.values(module.exports)
+                    .filter(v => v instanceof SlashCommandBuilder)
+                    .map(c => c.toJSON());
+
+                for (const cmd of cmds) {
+                    await this.application.commands.create(cmd);
+                }
+                console.log(`✅ | تم تسجيل ${cmds.length} أمر من ملف الرايدات.`);
+            } catch (e) {
+                console.error("❌ | فشل تسجيل أوامر الرايدات:", e);
+            }
+        });
+        return originalLogin.apply(this, args);
+    };
+}
 
 function loadRaidData() {
     if (fs.existsSync(DATA_FILE)) {
