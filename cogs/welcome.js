@@ -1,8 +1,35 @@
-const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ChannelType } = require('discord.js');
+const { Client, Events, SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ChannelType } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 
 const WELCOME_DATA_FILE = path.join(__dirname, '../welcome_data.json');
+
+// ───────────────────────── تسجيل الأوامر تلقائياً ─────────────────────────
+// أول ما البوت يشتغل، يسجّل كل أوامر هذا الملف عند ديسكورد.
+// يسجّلها واحد واحد (create) فما يمسح أوامر الملفات الثانية.
+// ملاحظة: لازم هذا الملف ينعمل له require قبل client.login()
+if (!Client.prototype.__welcomeRegisterPatched) {
+    Client.prototype.__welcomeRegisterPatched = true;
+    const originalLogin = Client.prototype.login;
+
+    Client.prototype.login = function (...args) {
+        this.once(Events.ClientReady || 'ready', async () => {
+            try {
+                const cmds = Object.values(module.exports)
+                    .filter(v => v instanceof SlashCommandBuilder)
+                    .map(c => c.toJSON());
+
+                for (const cmd of cmds) {
+                    await this.application.commands.create(cmd);
+                }
+                console.log(`✅ | تم تسجيل ${cmds.length} أمر من ملف الترحيب.`);
+            } catch (e) {
+                console.error("❌ | فشل تسجيل أوامر الترحيب:", e);
+            }
+        });
+        return originalLogin.apply(this, args);
+    };
+}
 
 function loadWelcomeData() {
     if (fs.existsSync(WELCOME_DATA_FILE)) {
