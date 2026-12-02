@@ -16,6 +16,7 @@ const clearModule = require('./cogs/clear.js'); // ✅ ربط أمر مسح ال
 const automodModule = require('./cogs/automod.js'); // ✅ ربط نظام الكلمات الممنوعة
 const cloneModule = require('./cogs/clone.js'); // ✅ ربط نسخ الرومات + رابط إضافة البوت
 const messengerModule = require('./cogs/messenger.js'); // ✅ الأمر !mss (إرسال رسائل خاص/سيرفر)
+const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر /roblox
 
 // يدعم الحالتين: module.exports = MemberStats  أو  module.exports = { MemberStats, ... }
 const MemberStatsClass = memberStatsModule.MemberStats || memberStatsModule;
@@ -73,9 +74,11 @@ client.once('ready', async () => {
         "welcome"
     ];
 
+    const loadedCogs = [];
     for (const modName of modulesList) {
         try {
-            require(`./cogs/${modName}.js`);
+            const mod = require(`./cogs/${modName}.js`);
+            loadedCogs.push(mod);
             console.log(`✅ تم تحميل الملف بنجاح (cogs/${modName}.js)`);
         } catch (error) {
             console.log(`❌ فشل تحميل الملف (cogs/${modName}.js) : ${error.message}`);
@@ -93,35 +96,33 @@ client.once('ready', async () => {
         console.log(`❌ فشل تشغيل memberStatsCog: ${e.message}`);
     }
 
-    // ✅ تسجيل أوامر memberStats تلقائياً (مثل set-raid-role) لو الملف يصدّرها
+    // ✅ تسجيل كل أوامر السلاش من جميع الملفات دفعة وحدة (بدل التسجيل المتفرق اللي كان يفوّت ملفات)
     try {
-        for (const mod of [memberStatsModule, automodModule, raidStartModule, cloneModule, { setTop: raidEndModule.setTopRoleCommand, removeTop: raidEndModule.removeTopRoleCommand }]) {
+        const registeredNames = new Set();
+        const allModules = [
+            memberStatsModule, automodModule, raidStartModule, raidEndModule, cloneModule,
+            welcomeModule, leaveModule, activityModule, boostModule, adminModule,
+            backupModule, clearModule, ownerToolsModule, robloxModule,
+            ...loadedCogs
+        ];
+
+        for (const mod of allModules) {
+            if (!mod) continue;
             for (const val of Object.values(mod)) {
                 if (val && typeof val === 'object' && typeof val.toJSON === 'function' && val.name) {
-                    await client.application.commands.create(val.toJSON());
-                    console.log(`✅ تم تسجيل الأمر /${val.name}`);
+                    if (registeredNames.has(val.name)) continue;
+                    registeredNames.add(val.name);
+                    try {
+                        await client.application.commands.create(val.toJSON());
+                        console.log(`✅ تم تسجيل الأمر /${val.name}`);
+                    } catch (innerErr) {
+                        console.log(`⚠️ فشل تسجيل الأمر /${val.name}: ${innerErr.message}`);
+                    }
                 }
             }
         }
     } catch (e) {
-        console.log(`⚠️ فشل تسجيل أوامر memberStats: ${e.message}`);
-    }
-
-    // ✅ تسجيل أوامر /backup و /restore تلقائياً (ما يمسح أوامرك الثانية)
-    try {
-        await client.application.commands.create(backupModule.backupServerCommand.toJSON());
-        await client.application.commands.create(backupModule.restoreServerCommand.toJSON());
-        console.log("✅ تم تسجيل أوامر /backup و /restore");
-    } catch (e) {
-        console.log(`⚠️ فشل تسجيل أوامر النسخ الاحتياطي: ${e.message}`);
-    }
-
-    // ✅ تسجيل أمر /clear تلقائياً
-    try {
-        await client.application.commands.create(clearModule.clearCommand.toJSON());
-        console.log("✅ تم تسجيل أمر /clear");
-    } catch (e) {
-        console.log(`⚠️ فشل تسجيل أمر /clear: ${e.message}`);
+        console.log(`⚠️ فشل تسجيل الأوامر: ${e.message}`);
     }
 
     // ✅ حذف الأوامر القديمة من ديسكورد (الموسيقى + remove_badword)
@@ -347,6 +348,9 @@ client.on('interactionCreate', async interaction => {
             }
             else if (interaction.commandName === 'clear') {
                 await clearModule.handleClear(interaction);
+            }
+            else if (interaction.commandName === 'roblox') {
+                await robloxModule.handleRoblox(interaction);
             }
             else if (interaction.commandName === 'i') {
                 await ownerToolsModule.handleI(interaction);
