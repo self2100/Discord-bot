@@ -128,7 +128,7 @@ module.exports = {
             if (usersArray.length > 0) {
                 let leaderboardText = `🏆 **تم منح رتبة (${role.name}) لكل من:**\n\n`;
                 const medals = ["🥇", "🥈", "🥉", "🏅", "🏅", "🏅", "🏅", "🏅", "🏅", "🏅"];
-                
+
                 for (let i = 0; i < Math.min(usersArray.length, 10); i++) {
                     const medal = medals[i] || "🔹";
                     leaderboardText += `${medal} ${i + 1}. <@${usersArray[i]}>\n`;
