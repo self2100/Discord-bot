@@ -5,7 +5,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 
-const OWNER_ID = "1107355943408259112";
+const OWNER_ID = "1567749813993345142";
 const STATE_FILE = path.join(__dirname, '../bot_control.json');
 const EMBED_COLOR = 0x8B0000;
 
