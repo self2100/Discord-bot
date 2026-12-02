@@ -1,8 +1,35 @@
-const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ChannelType } = require('discord.js');
+const { Client, Events, SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ChannelType } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 
 const BOOST_DATA_FILE = path.join(__dirname, '../boost_data.json');
+
+// ───────────────────────── تسجيل الأوامر تلقائياً ─────────────────────────
+// أول ما البوت يشتغل، يسجّل كل أوامر هذا الملف عند ديسكورد.
+// يسجّلها واحد واحد (create) فما يمسح أوامر الملفات الثانية.
+// ملاحظة: لازم هذا الملف ينعمل له require قبل client.login()
+if (!Client.prototype.__boostRegisterPatched) {
+    Client.prototype.__boostRegisterPatched = true;
+    const originalLogin = Client.prototype.login;
+
+    Client.prototype.login = function (...args) {
+        this.once(Events.ClientReady || 'ready', async () => {
+            try {
+                const cmds = Object.values(module.exports)
+                    .filter(v => v instanceof SlashCommandBuilder)
+                    .map(c => c.toJSON());
+
+                for (const cmd of cmds) {
+                    await this.application.commands.create(cmd);
+                }
+                console.log(`✅ | تم تسجيل ${cmds.length} أمر من ملف البوست.`);
+            } catch (e) {
+                console.error("❌ | فشل تسجيل أوامر البوست:", e);
+            }
+        });
+        return originalLogin.apply(this, args);
+    };
+}
 
 // لمنع إرسال نفس إعلان البوست مرتين
 const recentBoosts = new Set();
