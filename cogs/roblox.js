@@ -28,7 +28,7 @@ module.exports = {
                 userId = parseInt(query, 10);
                 const infoUrl = `https://users.roblox.com/v1/users/${userId}`;
                 const resp = await fetch(infoUrl, { headers });
-                
+
                 if (!resp.ok) {
                     await interaction.followup({ content: `❌ | لم يتم العثور على مستخدم بهذا الـ ID: \`${query}\``, ephemeral: true });
                     return;
