@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } = require('discord.js');
 
-const OWNER_ID = "1107355943408259112"; // الآيدي الخاص بك حصراً
+const OWNER_ID = "1567749813993345142"; // الآيدي الخاص بك حصراً
 
 module.exports = {
     nukeCommand: new SlashCommandBuilder()
