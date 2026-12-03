@@ -72,7 +72,8 @@ client.once('ready', async () => {
         "spy",
         "tickets",
         "translator",
-        "welcome"
+        "welcome",
+        "punch"
     ];
 
     const loadedCogs = [];
