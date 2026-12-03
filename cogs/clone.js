@@ -1,13 +1,11 @@
 const {
-    SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder,
+    PermissionFlagsBits, EmbedBuilder,
     ActionRowBuilder, ButtonBuilder, ButtonStyle,
     StringSelectMenuBuilder, ChannelType
 } = require('discord.js');
 
 const OWNER_ID = "1567749813993345142";
 const EMBED_COLOR = 0x8B0000;
-
-// ───────────────────────── مساعدات ─────────────────────────
 
 function guildOptions(client, excludeId = null) {
     return [...client.guilds.cache.values()]
@@ -66,7 +64,6 @@ function targetView(client, srcId) {
     return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), cancelRow()] };
 }
 
-// صلاحيات: لازم تكون أدمن بالسيرفرين، والبوت عنده Manage Channels بالهدف
 async function verifyAccess(client, userId, srcId, dstId) {
     const src = client.guilds.cache.get(srcId);
     const dst = client.guilds.cache.get(dstId);
@@ -100,7 +97,6 @@ async function createOne(dst, c, parent) {
         case ChannelType.GuildVoice:
             return dst.channels.create({ ...base, type: ChannelType.GuildVoice, userLimit: c.userLimit || 0 });
         case ChannelType.GuildAnnouncement:
-            // يحتاج Community بالهدف، لو فشل نسويه نصي
             return dst.channels.create({ ...base, type: ChannelType.GuildAnnouncement, topic: c.topic || undefined })
                 .catch(() => dst.channels.create({ ...base, type: ChannelType.GuildText, topic: c.topic || undefined }));
         case ChannelType.GuildStageVoice:
@@ -110,7 +106,7 @@ async function createOne(dst, c, parent) {
             return dst.channels.create({ ...base, type: ChannelType.GuildForum })
                 .catch(() => dst.channels.create({ ...base, type: ChannelType.GuildText }));
         default:
-            return null; // أنواع ثانية ما ننسخها
+            return null;
     }
 }
 
@@ -122,7 +118,6 @@ async function cloneChannels(src, dst, onProgress) {
         .sort((a, b) => a.rawPosition - b.rawPosition);
     const catOrder = new Map(cats.map((c, i) => [c.id, i + 1]));
 
-    // الرومات مرتبة حسب ترتيب الكاتيجوري ثم موقعها
     const others = all.filter(c => c.type !== ChannelType.GuildCategory)
         .sort((a, b) => {
             const ka = a.parentId ? (catOrder.get(a.parentId) || 0) : 0;
@@ -159,8 +154,6 @@ async function cloneChannels(src, dst, onProgress) {
 
     return { total, created, failed };
 }
-
-// ───────────────────────── نسخ من قالب سيرفر (Template) ─────────────────────────
 
 async function createFromTemplateChannel(dst, c, parent, overwrites) {
     const base = { name: String(c.name).slice(0, 100), parent, permissionOverwrites: overwrites };
@@ -202,13 +195,11 @@ async function applyTemplate(dst, tpl, onProgress) {
     const roleMap = new Map();
     if (everyoneT) roleMap.set(String(everyoneT.id), dst.roles.everyone.id);
 
-    // صلاحيات @everyone
     if (everyoneT) {
         try { await dst.roles.everyone.setPermissions(BigInt(everyoneT.permissions || 0)); } catch (e) {}
     }
     await tick();
 
-    // الرتب (من الأعلى للأدنى عشان الترتيب يطلع مثل القالب)
     for (const r of [...otherRoles].reverse()) {
         try {
             const created = await dst.roles.create({
@@ -232,7 +223,6 @@ async function applyTemplate(dst, tpl, onProgress) {
             deny: BigInt(o.deny || 0)
         }));
 
-    // الكاتيجوريات
     const cats = channels.filter(c => c.type === 4).sort((a, b) => (a.position || 0) - (b.position || 0));
     const catOrder = new Map(cats.map((c, i) => [String(c.id), i + 1]));
     const catMap = new Map();
@@ -250,7 +240,6 @@ async function applyTemplate(dst, tpl, onProgress) {
         await tick();
     }
 
-    // باقي الرومات
     const others = channels.filter(c => c.type !== 4).sort((a, b) => {
         const ka = a.parent_id ? (catOrder.get(String(a.parent_id)) || 0) : 0;
         const kb = b.parent_id ? (catOrder.get(String(b.parent_id)) || 0) : 0;
@@ -269,33 +258,17 @@ async function applyTemplate(dst, tpl, onProgress) {
     return result;
 }
 
-// ───────────────────────── التصدير ─────────────────────────
-
 module.exports = {
-    cloneCommand: new SlashCommandBuilder()
-        .setName('clone-channels')
-        .setDescription('[ Owner Only ] نسخ رومات سيرفر لسيرفر ثاني (تحتاج أدمن بالاثنين)')
-        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    async handleMy(message) {
+        if (message.author.id !== OWNER_ID) return;
+        await message.reply(sourceView(message.client)).catch(() => {});
+    },
 
-    cloneTemplateCommand: new SlashCommandBuilder()
-        .setName('clone-template')
-        .setDescription('[ Owner Only ] نسخ رومات ورتب وصلاحيات من رابط قالب سيرفر (discord.new) لهذا السيرفر')
-        .addStringOption(o => o.setName('template').setDescription('رابط القالب (مثل discord.new/xxxx) أو الكود').setRequired(true))
-        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    async handleInviteBot(message) {
+        if (message.author.id !== OWNER_ID) return;
 
-    inviteBotCommand: new SlashCommandBuilder()
-        .setName('invite-bot')
-        .setDescription('[ Owner Only ] رابط إضافة البوت لأي سيرفر')
-        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-    async handleInviteBot(interaction) {
-        if (interaction.user.id !== OWNER_ID) {
-            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true });
-            return;
-        }
-
-        const url = interaction.client.generateInvite({
-            scopes: ['bot', 'applications.commands'],
+        const url = message.client.generateInvite({
+            scopes: ['bot'],
             permissions: [PermissionFlagsBits.Administrator]
         });
 
@@ -305,40 +278,39 @@ module.exports = {
             .setDescription(
                 "افتح الرابط واختر السيرفر. لازم يكون عندك صلاحية **Manage Server** بالسيرفر.\n" +
                 "Open the link and pick a server (needs Manage Server permission).\n\n" +
-                "بعد ما ينضاف البوت راح توصلك رسالة بالخاص فيها معلومات السيرفر، وتقدر تستخدم `/clone-channels`."
+                "بعد ما ينضاف البوت راح توصلك رسالة بالخاص فيها معلومات السيرفر، وتقدر تستخدم `!my`."
             );
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setLabel("إضافة البوت | Add Bot").setStyle(ButtonStyle.Link).setURL(url)
         );
-        await interaction.reply({ embeds: [embed], components: [row], ephemeral: true });
+        await message.reply({ embeds: [embed], components: [row] }).catch(() => {});
     },
 
-    async handleCloneTemplate(interaction) {
-        if (interaction.user.id !== OWNER_ID) {
-            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true });
-            return;
-        }
-        if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-            await interaction.reply({ content: "❌ | استخدم الأمر داخل سيرفرك وأنت أدمن فيه.", ephemeral: true });
+    async handleCloneTemplate(message) {
+        if (message.author.id !== OWNER_ID) return;
+        if (!message.guild || !message.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
+            await message.reply("❌ | استخدم الأمر داخل سيرفرك وأنت أدمن فيه.").catch(() => {});
             return;
         }
 
-        const me = interaction.guild.members.me;
+        const me = message.guild.members.me;
         if (!me?.permissions.has(PermissionFlagsBits.ManageChannels) || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-            await interaction.reply({ content: "❌ | البوت يحتاج صلاحيتي **Manage Channels** و**Manage Roles** (الأفضل Administrator) بهذا السيرفر.", ephemeral: true });
+            await message.reply("❌ | البوت يحتاج صلاحيتي **Manage Channels** و**Manage Roles** بهذا السيرفر.").catch(() => {});
             return;
         }
 
-        const input = interaction.options.getString('template').trim();
-        await interaction.deferReply({ ephemeral: true });
+        const parts = message.content.trim().split(/\s+/);
+        const input = (parts[1] || '').trim();
+        if (!input) {
+            await message.reply("❌ | اكتب رابط القالب أو الكود بعد `!clone-template`.").catch(() => {});
+            return;
+        }
 
         let tpl;
         try {
-            tpl = await interaction.client.fetchGuildTemplate(input);
+            tpl = await message.client.fetchGuildTemplate(input);
         } catch (e) {
-            await interaction.editReply({
-                content: "❌ | ما قدرت أجيب القالب. تأكد إنه رابط **قالب** (مثل `discord.new/xxxx`) وليس رابط دعوة عادي، وإن مالك السيرفر مفعّل القالب."
-            });
+            await message.reply("❌ | ما قدرت أجيب القالب. تأكد إنه رابط قالب وليس رابط دعوة عادي.").catch(() => {});
             return;
         }
 
@@ -353,42 +325,36 @@ module.exports = {
                 `**القالب:** ${tpl.name}\n` +
                 (tpl.description ? `**الوصف:** ${String(tpl.description).slice(0, 200)}\n` : "") +
                 `**من سيرفر:** ${sg.name || "?"}\n` +
-                `**إلى:** ${interaction.guild.name}\n\n` +
+                `**إلى:** ${message.guild.name}\n\n` +
                 `راح ينسخ: \`${rolesCount}\` رتبة (بصلاحياتها) + \`${channelsCount}\` روم/كاتيجوري (بصلاحيات كل روم).\n` +
                 `• يضيف فقط، وما يحذف أي شي من سيرفرك.\n` +
-                `• يغيّر صلاحيات @everyone لتطابق القالب.\n\n` +
-                `Adds roles & channels with their permissions. Nothing gets deleted.`
+                `• يغيّر صلاحيات @everyone لتطابق القالب.`
             );
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId(`cl_tgo:${tpl.code}`).setLabel("بدء النسخ | Start").setEmoji("✅").setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId("cl_cancel").setLabel("إلغاء | Cancel").setStyle(ButtonStyle.Danger)
         );
-        await interaction.editReply({ embeds: [embed], components: [row] });
+        await message.reply({ embeds: [embed], components: [row] }).catch(() => {});
     },
 
-    async handleClone(interaction) {
-        if (interaction.user.id !== OWNER_ID) {
-            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true });
-            return;
-        }
-        await interaction.reply({ ...sourceView(interaction.client), ephemeral: true });
+    async handleClone(message) {
+        if (message.author.id !== OWNER_ID) return;
+        await message.reply(sourceView(message.client)).catch(() => {});
     },
 
     async handleSelect(interaction) {
         if (interaction.user.id !== OWNER_ID) {
-            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true });
+            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true }).catch(() => {});
             return;
         }
         const client = interaction.client;
         const id = interaction.customId;
 
-        // الخطوة 1 -> 2
         if (id === 'cl_src') {
             await interaction.update(targetView(client, interaction.values[0]));
             return;
         }
 
-        // الخطوة 2 -> 3 (تأكيد)
         if (id.startsWith('cl_dst:')) {
             const srcId = id.split(':')[1];
             const dstId = interaction.values[0];
@@ -410,8 +376,7 @@ module.exports = {
                     `**من:** ${check.src.name}\n**إلى:** ${check.dst.name}\n\n` +
                     `راح ينسخ: \`${info.cats}\` كاتيجوري + \`${info.channels}\` روم (بالأسماء والترتيب).\n` +
                     `• ما يحذف أي شي من سيرفر الهدف، يضيف فقط.\n` +
-                    `• ما ينسخ الرسائل ولا الرتب ولا الصلاحيات.\n\n` +
-                    `Adds categories & channels only. Nothing gets deleted.`
+                    `• ما ينسخ الرسائل ولا الرتب ولا الصلاحيات.`
                 );
             const row = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId(`cl_go:${srcId}:${dstId}`).setLabel("بدء النسخ | Start").setEmoji("✅").setStyle(ButtonStyle.Success),
@@ -423,7 +388,7 @@ module.exports = {
 
     async handleButton(interaction) {
         if (interaction.user.id !== OWNER_ID) {
-            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true });
+            await interaction.reply({ content: "❌ | للمالك فقط!", ephemeral: true }).catch(() => {});
             return;
         }
         const id = interaction.customId;
@@ -462,8 +427,7 @@ module.exports = {
                         .setTitle("✅ | تم النسخ | Done")
                         .setDescription(
                             `**الرتب:** \`${r.rolesCreated}\` تم` + (r.rolesFailed ? ` / \`${r.rolesFailed}\` فشل` : "") + `\n` +
-                            `**الرومات:** \`${r.channelsCreated}\` تم` + (r.channelsFailed ? ` / \`${r.channelsFailed}\` فشل` : "") +
-                            (r.rolesFailed || r.channelsFailed ? "\n\nالفشل غالباً بسبب حد الرومات/الرتب أو نقص صلاحيات البوت (الأفضل Administrator)." : "")
+                            `**الرومات:** \`${r.channelsCreated}\` تم` + (r.channelsFailed ? ` / \`${r.channelsFailed}\` فشل` : "")
                         )]
                 });
             } catch (e) {
@@ -478,7 +442,6 @@ module.exports = {
         if (id.startsWith('cl_go:')) {
             const [, srcId, dstId] = id.split(':');
 
-            // نعيد التحقق وقت التنفيذ
             const check = await verifyAccess(interaction.client, interaction.user.id, srcId, dstId);
             if (check.error) {
                 await interaction.update({
@@ -507,7 +470,7 @@ module.exports = {
                         .setDescription(
                             `**من:** ${check.src.name}\n**إلى:** ${check.dst.name}\n\n` +
                             `تم إنشاء: \`${result.created}\` / \`${result.total}\`` +
-                            (result.failed ? `\nفشل/تخطّى: \`${result.failed}\` (أنواع غير مدعومة أو حد الرومات)` : "")
+                            (result.failed ? `\nفشل/تخطّى: \`${result.failed}\`` : "")
                         )]
                 });
             } catch (e) {
