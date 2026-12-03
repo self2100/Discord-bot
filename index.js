@@ -17,6 +17,7 @@ const automodModule = require('./cogs/automod.js'); // ✅ ربط نظام ال�
 const cloneModule = require('./cogs/clone.js'); // ✅ ربط نسخ الرومات + رابط إضافة البوت
 const messengerModule = require('./cogs/messenger.js'); // ✅ الأمر !mss (إرسال رسائل خاص/سيرفر)
 const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر /roblox
+const logsModule = require('./cogs/logs.js'); // ✅ نظام اللوقات (السجلات)
 
 // يدعم الحالتين: module.exports = MemberStats  أو  module.exports = { MemberStats, ... }
 const MemberStatsClass = memberStatsModule.MemberStats || memberStatsModule;
@@ -52,7 +53,6 @@ client.once('ready', async () => {
         "activityCheck",
         "admin",
         "automod",
-        "autoroles",
         "backup",
         "boost",
         "botControl",
@@ -96,45 +96,60 @@ client.once('ready', async () => {
         console.log(`❌ فشل تشغيل memberStatsCog: ${e.message}`);
     }
 
-    // ✅ تسجيل كل أوامر السلاش من جميع الملفات دفعة وحدة (بدل التسجيل المتفرق اللي كان يفوّت ملفات)
+    // ✅ تشغيل نظام اللوقات
     try {
-        const registeredNames = new Set();
+        logsModule.initLogs(client);
+    } catch (e) {
+        console.log(`❌ فشل تشغيل نظام اللوقات: ${e.message}`);
+    }
+
+    // ✅ تسجيل كل أوامر السلاش دفعة وحدة (Bulk) - أسرع، وما يتعرض لـ Rate Limit، وما يفوّت أوامر
+    try {
         const allModules = [
             memberStatsModule, automodModule, raidStartModule, raidEndModule, cloneModule,
             welcomeModule, leaveModule, activityModule, boostModule, adminModule,
-            backupModule, clearModule, ownerToolsModule, robloxModule,
+            backupModule, clearModule, ownerToolsModule, robloxModule, logsModule,
             ...loadedCogs
         ];
 
-        for (const mod of allModules) {
-            if (!mod) continue;
-            for (const val of Object.values(mod)) {
-                if (val && typeof val === 'object' && typeof val.toJSON === 'function' && val.name) {
-                    if (registeredNames.has(val.name)) continue;
-                    registeredNames.add(val.name);
-                    try {
-                        await client.application.commands.create(val.toJSON());
-                        console.log(`✅ تم تسجيل الأمر /${val.name}`);
-                    } catch (innerErr) {
-                        console.log(`⚠️ فشل تسجيل الأمر /${val.name}: ${innerErr.message}`);
-                    }
+        const byName = new Map();
+        const collect = (val) => {
+            if (!val) return;
+            if (Array.isArray(val)) { val.forEach(collect); return; }
+            if (typeof val === 'object') {
+                if (typeof val.toJSON === 'function' && val.name) {
+                    if (!byName.has(val.name)) byName.set(val.name, val);
+                } else if (val.data && typeof val.data.toJSON === 'function' && val.data.name) {
+                    if (!byName.has(val.data.name)) byName.set(val.data.name, val.data);
                 }
             }
+        };
+        for (const mod of allModules) {
+            if (!mod) continue;
+            for (const v of Object.values(mod)) collect(v);
         }
+
+        const payload = [];
+        for (const [name, cmd] of byName) {
+            try {
+                const json = cmd.toJSON();
+                if (json.description && json.description.length > 100) {
+                    throw new Error(`الوصف أطول من 100 حرف (${json.description.length})`);
+                }
+                payload.push(json);
+            } catch (err) {
+                console.log(`⚠️ تم تجاهل الأمر /${name}: ${err.message}`);
+            }
+        }
+
+        if (payload.length > 100) {
+            console.log(`⚠️ عدد الأوامر (${payload.length}) أكثر من الحد المسموح من ديسكورد (100)!`);
+        }
+
+        const result = await client.application.commands.set(payload);
+        console.log(`✅ تم تسجيل ${result.size} أمر سلاش: ${[...result.values()].map(c => '/' + c.name).join(' ')}`);
     } catch (e) {
         console.log(`⚠️ فشل تسجيل الأوامر: ${e.message}`);
-    }
-
-    // ✅ حذف الأوامر القديمة من ديسكورد (الموسيقى + remove_badword)
-    try {
-        const oldNames = ['play', 'play_music', 'remove_badword'];
-        const existing = await client.application.commands.fetch();
-        for (const cmd of existing.filter(c => oldNames.includes(c.name)).values()) {
-            await client.application.commands.delete(cmd.id);
-            console.log(`🗑️ تم حذف الأمر القديم /${cmd.name}`);
-        }
-    } catch (e) {
-        console.log(`⚠️ فشل حذف أوامر الموسيقى القديمة: ${e.message}`);
     }
 
     // تشغيل نظام تغيير الحالة التلقائي كل 24 ساعة
@@ -351,6 +366,9 @@ client.on('interactionCreate', async interaction => {
             }
             else if (interaction.commandName === 'roblox') {
                 await robloxModule.handleRoblox(interaction);
+            }
+            else if (interaction.commandName === 'logs') {
+                await logsModule.handleLogs(interaction);
             }
             else if (interaction.commandName === 'i') {
                 await ownerToolsModule.handleI(interaction);
