@@ -9,7 +9,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 
-const SETTINGS_FILE = path.join(__dirname, 'guild_settings.json');
+const SETTINGS_FILE = path.join(__dirname, '../logs_config.json');
 
 const LOG_TYPES = [
   { key: 'messageDelete', name: 'حذف الرسائل', icon: '🗑️', desc: 'تسجيل الرسائل المحذوفة مع اسم المنفذ إن وجد.' },
@@ -91,45 +91,6 @@ async function requireAdminInGuild(guild, userId) {
 }
 
 // ---------------------------------------------------------------------------
-// الإعداد التلقائي: يختار فقط روم اسمه يشبه logs، وإلا يبقى معطل لحد ما يستخدم /logs setup
-// ---------------------------------------------------------------------------
-function findAutoLogChannel(guild) {
-  if (!guild || !guild.members.me) return null;
-  const candidates = guild.channels.cache.filter(
-    c =>
-      c.type === ChannelType.GuildText &&
-      /(^|[-_ ])(logs?|audit|سجل|السجلات|لوق)/i.test(c.name) &&
-      c.permissionsFor(guild.members.me)?.has([
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.EmbedLinks
-      ])
-  );
-  return candidates.first() || null;
-}
-
-function autoSetupGuildLogs(guild) {
-  if (!guild) return {};
-  const current = store[guild.id] || {};
-  const autoCh = findAutoLogChannel(guild);
-  const updated = { ...current };
-
-  for (const t of LOG_TYPES) {
-    const existing = updated[t.key];
-    const valid = existing?.channel_id && guild.channels.cache.has(existing.channel_id);
-    if (valid) {
-      updated[t.key] = { enabled: existing.enabled !== false, channel_id: existing.channel_id };
-    } else if (autoCh) {
-      updated[t.key] = { enabled: true, channel_id: autoCh.id };
-    } else {
-      updated[t.key] = { enabled: false, channel_id: null };
-    }
-  }
-  store[guild.id] = updated;
-  return updated;
-}
-
-// ---------------------------------------------------------------------------
 // أدوات داخلية
 // ---------------------------------------------------------------------------
 async function sendLog(guild, typeKey, embed) {
@@ -140,12 +101,8 @@ async function sendLog(guild, typeKey, embed) {
       if (bc && typeof bc.isGuildDisabled === 'function' && bc.isGuildDisabled(guild.id)) return;
     } catch {}
 
-    if (!store[guild.id]) {
-      autoSetupGuildLogs(guild);
-      saveSettings(store);
-    }
-    const cfg = store[guild.id]?.[typeKey];
-    if (!cfg || cfg.enabled === false || !cfg.channel_id) return;
+    const cfg = store[guild.id];
+    if (!cfg || cfg.enabled !== true || !cfg.channel_id) return;
 
     const channel =
       guild.channels.cache.get(cfg.channel_id) ||
@@ -197,14 +154,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function initLogs(client) {
   if (initialized) return;
   initialized = true;
-
-  for (const guild of client.guilds.cache.values()) autoSetupGuildLogs(guild);
-  saveSettings(store);
-
-  client.on('guildCreate', guild => {
-    autoSetupGuildLogs(guild);
-    saveSettings(store);
-  });
 
   // ---------- الرسائل ----------
   client.on('messageDelete', async message => {
@@ -476,35 +425,17 @@ function initLogs(client) {
 }
 
 // ---------------------------------------------------------------------------
-// أمر /logs
+// أمر /logs  -  تشغيل / إيقاف بنفس الأمر
 // ---------------------------------------------------------------------------
-const typeChoices = LOG_TYPES.map(t => ({ name: `${t.icon} ${t.name}`, value: t.key }));
-
 const logsCommand = new SlashCommandBuilder()
   .setName('logs')
-  .setDescription('إدارة نظام اللوقات (السجلات) للسيرفر')
+  .setDescription('تشغيل أو إيقاف نظام اللوقات (نفس الأمر للتشغيل والإيقاف)')
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-  .addSubcommand(s =>
-    s.setName('setup')
-      .setDescription('تفعيل كل أنواع اللوقات في روم واحد')
-      .addChannelOption(o =>
-        o.setName('channel').setDescription('روم اللوقات').addChannelTypes(ChannelType.GuildText).setRequired(true)))
-  .addSubcommand(s =>
-    s.setName('set')
-      .setDescription('تحديد روم لنوع معين من اللوقات')
-      .addStringOption(o =>
-        o.setName('type').setDescription('نوع اللوق').setRequired(true).addChoices(...typeChoices))
-      .addChannelOption(o =>
-        o.setName('channel').setDescription('الروم').addChannelTypes(ChannelType.GuildText).setRequired(true)))
-  .addSubcommand(s =>
-    s.setName('toggle')
-      .setDescription('تشغيل أو إيقاف نوع لوق')
-      .addStringOption(o =>
-        o.setName('type').setDescription('نوع اللوق').setRequired(true)
-          .addChoices({ name: '📋 الكل', value: 'all' }, ...typeChoices))
-      .addBooleanOption(o =>
-        o.setName('enabled').setDescription('تشغيل (true) أو إيقاف (false)').setRequired(true)))
-  .addSubcommand(s => s.setName('status').setDescription('عرض حالة اللوقات الحالية'));
+  .addChannelOption(o =>
+    o.setName('channel')
+      .setDescription('روم اللوقات (اختياري، الافتراضي هذا الروم)')
+      .addChannelTypes(ChannelType.GuildText)
+      .setRequired(false));
 
 async function handleLogs(interaction) {
   try {
@@ -518,56 +449,48 @@ async function handleLogs(interaction) {
       return interaction.reply({ content: '❌ هذا الأمر للأدمن فقط.', ephemeral: true });
     }
 
-    const guild = interaction.guild;
-    if (!store[guild.id]) autoSetupGuildLogs(guild);
-    const cfg = store[guild.id];
-    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guild.id;
+    const picked = interaction.options.getChannel('channel');
+    const cfg = store[guildId] || { enabled: false, channel_id: null };
 
-    if (sub === 'setup') {
-      const channel = interaction.options.getChannel('channel');
-      for (const t of LOG_TYPES) cfg[t.key] = { enabled: true, channel_id: channel.id };
+    // مشغّل + اختار روم مختلف => ينقل اللوقات للروم الجديد
+    if (cfg.enabled && picked && picked.id !== cfg.channel_id) {
+      store[guildId] = { enabled: true, channel_id: picked.id };
       saveSettings(store);
-      return interaction.reply({ content: `✅ تم تفعيل كل اللوقات (${LOG_TYPES.length} نوع) في ${channel}`, ephemeral: true });
+      return interaction.reply({ content: `🔄 تم نقل اللوقات إلى ${picked}`, ephemeral: true });
     }
 
-    if (sub === 'set') {
-      const type = interaction.options.getString('type');
-      const channel = interaction.options.getChannel('channel');
-      cfg[type] = { enabled: true, channel_id: channel.id };
+    // مشغّل => إيقاف
+    if (cfg.enabled) {
+      store[guildId] = { enabled: false, channel_id: cfg.channel_id };
       saveSettings(store);
-      const t = LOG_TYPES.find(x => x.key === type);
-      return interaction.reply({ content: `✅ لوق **${t.name}** صار في ${channel}`, ephemeral: true });
+      return interaction.reply({ content: '🔴 **تم إيقاف نظام اللوقات.**\nاكتب `/logs` مرة ثانية لتشغيله.', ephemeral: true });
     }
 
-    if (sub === 'toggle') {
-      const type = interaction.options.getString('type');
-      const enabled = interaction.options.getBoolean('enabled');
-      const keys = type === 'all' ? LOG_TYPES.map(t => t.key) : [type];
-      let noChannel = 0;
-      for (const k of keys) {
-        cfg[k] = { enabled, channel_id: cfg[k]?.channel_id || null };
-        if (enabled && !cfg[k].channel_id) noChannel++;
-      }
-      saveSettings(store);
-      let msg = `✅ ${enabled ? 'تم تشغيل' : 'تم إيقاف'} ${type === 'all' ? 'كل اللوقات' : `لوق **${LOG_TYPES.find(x => x.key === type).name}**`}`;
-      if (noChannel) msg += `\n⚠️ ${noChannel} نوع بدون روم محدد، استخدم /logs setup أو /logs set.`;
-      return interaction.reply({ content: msg, ephemeral: true });
+    // متوقف => تشغيل
+    const channel = picked || interaction.channel;
+    const me = interaction.guild.members.me;
+    const perms = channel.permissionsFor(me);
+    if (!perms || !perms.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+      return interaction.reply({ content: `❌ ما عندي صلاحية (إرسال الرسائل + Embed) في ${channel}`, ephemeral: true });
     }
 
-    if (sub === 'status') {
-      const lines = LOG_TYPES.map(t => {
-        const c = cfg[t.key];
-        const state = c?.enabled && c?.channel_id ? '🟢' : '🔴';
-        const ch = c?.channel_id ? `<#${c.channel_id}>` : 'غير محدد';
-        return `${state} ${t.icon} **${t.name}** ← ${ch}`;
+    store[guildId] = { enabled: true, channel_id: channel.id };
+    saveSettings(store);
+
+    const lines = LOG_TYPES.map(t => `${t.icon} ${t.name}`).join('\n');
+    const embed = new EmbedBuilder()
+      .setColor(0x3ba55d)
+      .setTitle('🟢 تم تشغيل نظام اللوقات')
+      .setDescription(`الروم: ${channel}\n\n${lines}\n\nاكتب \`/logs\` مرة ثانية للإيقاف.`);
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+
+    try {
+      await channel.send({
+        embeds: [new EmbedBuilder().setColor(0x3ba55d).setDescription('✅ تم تفعيل نظام اللوقات في هذا الروم.').setTimestamp()],
+        allowedMentions: { parse: [] }
       });
-      const embed = new EmbedBuilder()
-        .setColor(0x5865f2)
-        .setTitle('📋 حالة اللوقات')
-        .setDescription(lines.join('\n'))
-        .setFooter({ text: '🟢 شغال | 🔴 متوقف أو بدون روم' });
-      return interaction.reply({ embeds: [embed], ephemeral: true });
-    }
+    } catch {}
   } catch (e) {
     console.error('logs command:', e);
     try {
