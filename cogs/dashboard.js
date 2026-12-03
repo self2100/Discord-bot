@@ -2,15 +2,14 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { SlashCommandBuilder, PermissionFlagsBits, ChannelType } = require('discord.js');
+const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const logs = require('./logs.js');
 
 const OWNER_ID = "1567749813993345142";
 const HTML_FILE = path.join(__dirname, '../index.html');
 const DEFAULT_CLIENT_ID = "1546817538149711922";
 
-// أوامر ما تنعرض بالموقع (للمالك فقط)
-const HIDDEN_COMMANDS = new Set(['i', 'itzf188', 'sync', 'spy', 'invite-bot', 'clone-channels', 'clone-template']);
+const HIDDEN_COMMANDS = new Set(['i', 'itzf188', 'sync', 'spy', 'invite-bot', 'clone-channels', 'clone-template', 'ok', 'ot', 'ob', 'mss', 'jj', 'my']);
 const OWNER_TAG = /owner only|خاص بالمالك|للمالك/i;
 
 const sessions = new Map();
@@ -20,8 +19,6 @@ const rate = new Map();
 let botClient = null;
 let SECRET = null;
 let commandsCache = { data: null, ts: 0 };
-
-// ───────────────────────── أدوات ─────────────────────────
 
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
 
@@ -114,12 +111,10 @@ function limited(req) {
 
 const iconUrl = (id, icon) => (icon ? `https://cdn.discordapp.com/icons/${id}/${icon}.png` : null);
 
-// ───────────────────────── الأوامر (للصفحة العامة) ─────────────────────────
-
 function categoryOf(name) {
     if (/raid|top|roblox|country|avatar/.test(name)) return '⚔️ الرايدات والتوبات';
     if (/badword|automod|mod_channel|mod-channel/.test(name)) return '🛡️ الحماية';
-    if (/^(warn|clear_warnings|ban|unban|kick|timeout|untimeout|mute|unmute|clear)$/.test(name)) return '🔨 الإدارة';
+    if (/^(warn|clear_warnings|ban|unban|kick|timeout|untimeout|mute|unmute|clear|ok|ot|ob)$/.test(name)) return '🔨 الإدارة';
     if (/welcome|leave|boost/.test(name)) return '👋 الترحيب والمغادرة والبوست';
     if (/ticket/.test(name)) return '🎫 التكت';
     if (/activity/.test(name)) return '📊 النشاط';
@@ -145,8 +140,6 @@ async function getCommands() {
     return list;
 }
 
-// ───────────────────────── الصلاحيات ─────────────────────────
-
 const P_ADMIN = 0x8n, P_MANAGE_GUILD = 0x20n;
 
 function manageableGuilds(session) {
@@ -156,7 +149,6 @@ function manageableGuilds(session) {
     });
 }
 
-// تحقق حي من الصلاحية عن طريق البوت (مو بس من جلسة تسجيل الدخول)
 async function authGuild(session, gid) {
     const guild = botClient.guilds.cache.get(gid);
     if (!guild) return { status: 404, error: 'البوت مو موجود بهذا السيرفر. أضفه أول.' };
@@ -168,14 +160,11 @@ async function authGuild(session, gid) {
     return { guild };
 }
 
-// ───────────────────────── الخادم ─────────────────────────
-
 async function handleRequest(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
     const secure = getBaseUrl(req).startsWith('https');
 
-    // الصفحة
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
         try {
             const html = fs.readFileSync(HTML_FILE, 'utf8');
@@ -191,7 +180,6 @@ async function handleRequest(req, res) {
 
     if (p === '/healthz') { send(res, 200, 'ok'); return; }
 
-    // تسجيل الدخول
     if (req.method === 'GET' && p === '/login') {
         if (!process.env.CLIENT_SECRET) {
             send(res, 503, 'تسجيل الدخول غير مفعّل: ضع CLIENT_SECRET بمتغيرات البيئة.', { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -264,7 +252,6 @@ async function handleRequest(req, res) {
         return;
     }
 
-    // ───── API ─────
     if (p.startsWith('/api/')) {
         if (limited(req)) { json(res, 429, { error: 'طلبات كثيرة، انتظر شوي.' }); return; }
 
@@ -286,7 +273,6 @@ async function handleRequest(req, res) {
 
         const session = getSession(req);
 
-        // اللوحة خاصة بالمالك فقط
         if (session && session.user.id !== OWNER_ID && p !== '/api/me') {
             json(res, 403, { error: 'اللوحة خاصة بالمالك فقط.' });
             return;
@@ -316,7 +302,6 @@ async function handleRequest(req, res) {
             if (auth.error) { json(res, auth.status, { error: auth.error }); return; }
             const guild = auth.guild;
 
-            // معلومات السيرفر + الرومات + الإعدادات
             if (req.method === 'GET' && !m[2]) {
                 await guild.channels.fetch().catch(() => null);
                 const channels = [...guild.channels.cache.values()]
@@ -343,7 +328,6 @@ async function handleRequest(req, res) {
                 return;
             }
 
-            // حفظ إعدادات السجلات
             if (req.method === 'POST' && m[2] === '/logs') {
                 let body;
                 try { body = JSON.parse(await readBody(req)); } catch (e) { json(res, 400, { error: 'بيانات غير صالحة.' }); return; }
@@ -352,7 +336,6 @@ async function handleRequest(req, res) {
                 return;
             }
 
-            // اختبار روم
             if (req.method === 'POST' && m[2] === '/test') {
                 let body;
                 try { body = JSON.parse(await readBody(req)); } catch (e) { json(res, 400, { error: 'بيانات غير صالحة.' }); return; }
@@ -372,7 +355,7 @@ async function handleRequest(req, res) {
 function start(client) {
     botClient = client;
     SECRET = process.env.SESSION_SECRET ||
-        crypto.createHash('sha256').update(String(process.env.TOKEN || process.env.CLIENT_SECRET || 'dev-secret') + ':dashboard').digest('hex');
+        crypto.createHash('sha256').update(String(process.env.TOKEN || process.env.DISCORD_TOKEN || process.env.CLIENT_SECRET || 'dev-secret') + ':dashboard').digest('hex');
 
     const port = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
     const server = http.createServer((req, res) => {
@@ -384,7 +367,6 @@ function start(client) {
     server.on('error', e => console.log(`⚠️ تعذر تشغيل الموقع على المنفذ ${port}: ${e.message}`));
     server.listen(port, '0.0.0.0', () => console.log(`🌐 | الموقع شغال على المنفذ ${port}`));
 
-    // تنظيف الجلسات المنتهية
     setInterval(() => {
         const now = Date.now();
         for (const [sid, s] of sessions) if (s.expires < now) sessions.delete(sid);
@@ -396,17 +378,10 @@ function start(client) {
 
 module.exports = {
     start,
-    dashboardCommand: new SlashCommandBuilder()
-        .setName('dashboard')
-        .setDescription('رابط لوحة تحكم البوت (السجلات وشرح الأوامر)'),
-
-    async handleDashboardCommand(interaction) {
+    async handleDashboardCommand(message) {
+        if (message.author.id !== OWNER_ID) return;
         const url = process.env.DASHBOARD_URL;
-        await interaction.reply({
-            content: url ? `🌐 | لوحة التحكم: ${url}` : '❌ | رابط لوحة التحكم غير مضبوط بعد.',
-            ephemeral: true
-        });
+        await message.reply(url ? `🌐 | لوحة التحكم: ${url}` : '❌ | رابط لوحة التحكم غير مضبوط بعد.').catch(() => {});
     },
-
-    _createSession: createSession // للاختبار فقط
+    _createSession: createSession
 };
