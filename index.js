@@ -18,6 +18,7 @@ const cloneModule = require('./cogs/clone.js'); // ✅ ربط نسخ الروم�
 const messengerModule = require('./cogs/messenger.js'); // ✅ الأمر !mss (إرسال رسائل خاص/سيرفر)
 const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر /roblox
 const logsModule = require('./cogs/logs.js'); // ✅ نظام اللوقات (السجلات)
+const punchModule = require('./cogs/punch.js'); // ✅ أمر /punch
 
 // يدعم الحالتين: module.exports = MemberStats  أو  module.exports = { MemberStats, ... }
 const MemberStatsClass = memberStatsModule.MemberStats || memberStatsModule;
@@ -109,6 +110,7 @@ client.once('ready', async () => {
             memberStatsModule, automodModule, raidStartModule, raidEndModule, cloneModule,
             welcomeModule, leaveModule, activityModule, boostModule, adminModule,
             backupModule, clearModule, ownerToolsModule, robloxModule, logsModule,
+            punchModule,
             ...loadedCogs
         ];
 
@@ -369,6 +371,9 @@ client.on('interactionCreate', async interaction => {
             }
             else if (interaction.commandName === 'logs') {
                 await logsModule.handleLogs(interaction);
+            }
+            else if (interaction.commandName === 'punch') {
+                await punchModule.handlePunch(interaction);
             }
             else if (interaction.commandName === 'i') {
                 await ownerToolsModule.handleI(interaction);
