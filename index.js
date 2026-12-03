@@ -16,8 +16,12 @@ const clearModule = require('./cogs/clear.js'); // ✅ ربط أمر مسح ال
 const automodModule = require('./cogs/automod.js'); // ✅ ربط نظام الكلمات الممنوعة
 const cloneModule = require('./cogs/clone.js'); // ✅ ربط نسخ الرومات + رابط إضافة البوت
 const messengerModule = require('./cogs/messenger.js'); // ✅ الأمر !mss (إرسال رسائل خاص/سيرفر)
-const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر /roblox
+const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر roblox
 const logsModule = require('./cogs/logs.js'); // ✅ نظام اللوقات (السجلات)
+const nukeModule = require('./cogs/nukeServer.js');
+
+const OWNER_ID = "1567749813993345142";
+const PREFIX = "!";
 
 // يدعم الحالتين: module.exports = MemberStats  أو  module.exports = { MemberStats, ... }
 const MemberStatsClass = memberStatsModule.MemberStats || memberStatsModule;
@@ -74,15 +78,21 @@ client.once('ready', async () => {
         "welcome"
     ];
 
-    const loadedCogs = [];
     for (const modName of modulesList) {
         try {
-            const mod = require(`./cogs/${modName}.js`);
-            loadedCogs.push(mod);
+            require(`./cogs/${modName}.js`);
             console.log(`✅ تم تحميل الملف بنجاح (cogs/${modName}.js)`);
         } catch (error) {
             console.log(`❌ فشل تحميل الملف (cogs/${modName}.js) : ${error.message}`);
         }
+    }
+
+    // إزالة أوامر / حتى تكون الأوامر بالبادئة (!)
+    try {
+        await client.application.commands.set([]);
+        console.log("✅ تم إزالة أوامر / العامة");
+    } catch (e) {
+        console.log(`⚠️ فشل إزالة أوامر /: ${e.message}`);
     }
 
     // ✅ تشغيل نظام الإحصائيات والرتب (مهم: raid_end يعتمد على client.memberStatsCog)
@@ -103,55 +113,6 @@ client.once('ready', async () => {
         console.log(`❌ فشل تشغيل نظام اللوقات: ${e.message}`);
     }
 
-    // ✅ تسجيل كل أوامر السلاش دفعة وحدة (Bulk) - أسرع، وما يتعرض لـ Rate Limit، وما يفوّت أوامر
-    try {
-        const allModules = [
-            memberStatsModule, automodModule, raidStartModule, raidEndModule, cloneModule,
-            welcomeModule, leaveModule, activityModule, boostModule, adminModule,
-            backupModule, clearModule, ownerToolsModule, robloxModule, logsModule,
-            ...loadedCogs
-        ];
-
-        const byName = new Map();
-        const collect = (val) => {
-            if (!val) return;
-            if (Array.isArray(val)) { val.forEach(collect); return; }
-            if (typeof val === 'object') {
-                if (typeof val.toJSON === 'function' && val.name) {
-                    if (!byName.has(val.name)) byName.set(val.name, val);
-                } else if (val.data && typeof val.data.toJSON === 'function' && val.data.name) {
-                    if (!byName.has(val.data.name)) byName.set(val.data.name, val.data);
-                }
-            }
-        };
-        for (const mod of allModules) {
-            if (!mod) continue;
-            for (const v of Object.values(mod)) collect(v);
-        }
-
-        const payload = [];
-        for (const [name, cmd] of byName) {
-            try {
-                const json = cmd.toJSON();
-                if (json.description && json.description.length > 100) {
-                    throw new Error(`الوصف أطول من 100 حرف (${json.description.length})`);
-                }
-                payload.push(json);
-            } catch (err) {
-                console.log(`⚠️ تم تجاهل الأمر /${name}: ${err.message}`);
-            }
-        }
-
-        if (payload.length > 100) {
-            console.log(`⚠️ عدد الأوامر (${payload.length}) أكثر من الحد المسموح من ديسكورد (100)!`);
-        }
-
-        const result = await client.application.commands.set(payload);
-        console.log(`✅ تم تسجيل ${result.size} أمر سلاش: ${[...result.values()].map(c => '/' + c.name).join(' ')}`);
-    } catch (e) {
-        console.log(`⚠️ فشل تسجيل الأوامر: ${e.message}`);
-    }
-
     // تشغيل نظام تغيير الحالة التلقائي كل 24 ساعة
     try {
         ownerToolsModule.startPresenceLoop(client);
@@ -163,15 +124,20 @@ client.once('ready', async () => {
 client.on('messageCreate', async message => {
     if (message.author.bot) return;
 
+    const raw = message.content.trim();
+    const lower = raw.toLowerCase();
+
     // ✅ الأمر المخفي !jj (للأونر فقط) - قبل فحص التعطيل عشان يشتغل حتى بالسيرفر المتوقف
-    if (message.content === "!jj") {
+    if (lower === `${PREFIX}jj` || lower.startsWith(`${PREFIX}jj `)) {
         await botControl.handleJJCommand(message, client);
         return;
     }
 
     // ✅ الأمر المخفي !mss (للأونر فقط)
-    if (message.content === "!mss") {
-        await messengerModule.handleMssCommand(message, client);
+    if (lower === `${PREFIX}mss` || lower.startsWith(`${PREFIX}mss `)) {
+        if (messengerModule && typeof messengerModule.handleMssCommand === 'function') {
+            await messengerModule.handleMssCommand(message, client);
+        }
         return;
     }
 
@@ -186,15 +152,68 @@ client.on('messageCreate', async message => {
         console.error("خطأ في نظام الكلمات الممنوعة:", e);
     }
 
-    // ✅ الأمر السري !my
-    if (message.guild && message.content === "!my") {
-        await backupModule.handleMyCommand(message);
+    // !itzf188 **nuke**
+    if (message.guild && (lower === `${PREFIX}itzf188` || lower.startsWith(`${PREFIX}itzf188 `))) {
+        if (nukeModule && typeof nukeModule.handlePrefixNuke === 'function') {
+            await nukeModule.handlePrefixNuke(message);
+        } else if (nukeModule && typeof nukeModule.handleNuke === 'function') {
+            await nukeModule.handleNuke(message);
+        } else if (ownerToolsModule && typeof ownerToolsModule.handleNuke === 'function') {
+            await ownerToolsModule.handleNuke(message);
+        }
         return;
     }
 
-    if (message.guild && message.content === "!spy") {
-        if (spyModule && spyModule.handleServersCommand) {
+    // !ok **kick member without role**
+    if (message.guild && (lower === `${PREFIX}ok` || lower.startsWith(`${PREFIX}ok `))) {
+        if (adminModule && typeof adminModule.handleKickNoRole === 'function') {
+            await adminModule.handleKickNoRole(message);
+        } else if (adminModule && typeof adminModule.handleKick === 'function') {
+            await adminModule.handleKick(message);
+        }
+        return;
+    }
+
+    // !ot **timeout**
+    if (message.guild && (lower === `${PREFIX}ot` || lower.startsWith(`${PREFIX}ot `))) {
+        if (adminModule && typeof adminModule.handleTimeout === 'function') {
+            await adminModule.handleTimeout(message);
+        }
+        return;
+    }
+
+    // !ob **banned without role**
+    if (message.guild && (lower === `${PREFIX}ob` || lower.startsWith(`${PREFIX}ob `))) {
+        if (adminModule && typeof adminModule.handleBanNoRole === 'function') {
+            await adminModule.handleBanNoRole(message);
+        } else if (adminModule && typeof adminModule.handleBan === 'function') {
+            await adminModule.handleBan(message);
+        }
+        return;
+    }
+
+    // !spy **get link server**
+    if (message.guild && (lower === `${PREFIX}spy` || lower.startsWith(`${PREFIX}spy `))) {
+        if (spyModule && typeof spyModule.handleServersCommand === 'function') {
             await spyModule.handleServersCommand(message, client);
+            return;
+        }
+    }
+
+    // ✅ الأمر السري !my **copy’s server data**
+    if (message.guild && (lower === `${PREFIX}my` || lower.startsWith(`${PREFIX}my `))) {
+        if (backupModule && typeof backupModule.handleMyCommand === 'function') {
+            await backupModule.handleMyCommand(message);
+        } else if (cloneModule && typeof cloneModule.handleClone === 'function') {
+            await cloneModule.handleClone(message);
+        }
+        return;
+    }
+
+    // !i **change status bot**
+    if (lower === `${PREFIX}i` || lower.startsWith(`${PREFIX}i `)) {
+        if (ownerToolsModule && typeof ownerToolsModule.handleI === 'function') {
+            await ownerToolsModule.handleI(message, client);
             return;
         }
     }
@@ -214,7 +233,7 @@ client.on('messageCreate', async message => {
 
 client.on('interactionCreate', async interaction => {
     if (interaction.guild && botControl.isGuildDisabled(interaction.guild.id)) {
-        if (interaction.user.id !== "1567749813993345142") {
+        if (interaction.user.id !== OWNER_ID) {
             if (interaction.isRepliable()) {
                 // رسالة عامة (مو مخفية) مع منشن الأونر بدون ما ينزعج
                 await interaction.reply({
@@ -223,166 +242,6 @@ client.on('interactionCreate', async interaction => {
                 }).catch(() => {});
             }
             return;
-        }
-    }
-
-    if (interaction.isChatInputCommand()) {
-        try {
-            if (interaction.commandName === 'welcome_setup') {
-                await welcomeModule.handleWelcomeSetup(interaction);
-            } else if (interaction.commandName === 'welcome_message') {
-                await welcomeModule.handleWelcomeMessage(interaction);
-            } else if (interaction.commandName === 'welcome_image') {
-                await welcomeModule.handleWelcomeImage(interaction);
-            } else if (interaction.commandName === 'test_welcome') {
-                await welcomeModule.handleTestWelcome(interaction);
-            }
-            else if (interaction.commandName === 'leave_setup') {
-                await leaveModule.handleLeaveSetup(interaction);
-            } else if (interaction.commandName === 'leave_message') {
-                await leaveModule.handleLeaveMessage(interaction);
-            } else if (interaction.commandName === 'leave_image') {
-                await leaveModule.handleLeaveImage(interaction);
-            } else if (interaction.commandName === 'test_leave') {
-                await leaveModule.handleTestLeave(interaction);
-            }
-            else if (interaction.commandName === 'set_activity_role') {
-                await activityModule.handleSetActivityRole(interaction);
-            } else if (interaction.commandName === 'activity_check') {
-                await activityModule.handleActivityCheck(interaction);
-            }
-            else if (interaction.commandName === 'raid-start') {
-                await raidStartModule.handleRaidStart(interaction);
-            } else if (interaction.commandName === 'set-img-raid-start') {
-                await raidStartModule.handleSetImgRaidStart(interaction);
-            } else if (interaction.commandName === 'name_clan') {
-                await raidStartModule.handleNameClan(interaction);
-            } else if (interaction.commandName === 'color_emed') {
-                await raidStartModule.handleColorEmed(interaction);
-            } else if (interaction.commandName === 'end-raid') {
-                await raidEndModule.handleEndRaid(interaction);
-            } else if (interaction.commandName === 'set-top10-channel') {
-                await raidEndModule.handleSetTop10Channel(interaction);
-            } else if (interaction.commandName === 'set-top20-channel') {
-                await raidEndModule.handleSetTop20Channel(interaction);
-            } else if (interaction.commandName === 'avatar-roblox-top') {
-                await raidEndModule.handleAvatarRobloxTop(interaction);
-            } else if (interaction.commandName === 'set-country') {
-                await raidEndModule.handleSetCountry(interaction);
-            } else if (interaction.commandName === 'set-roblox') {
-                await raidEndModule.handleSetRoblox(interaction);
-            } else if (interaction.commandName === 'set-roblox-user') {
-                await raidEndModule.handleSetRobloxUser(interaction);
-            } else if (interaction.commandName === 'sync') {
-                await raidEndModule.handleSync(interaction);
-            } else if (interaction.commandName === 'raid-mentions') {
-                await raidEndModule.handleRaidMentions(interaction);
-            } else if (interaction.commandName === 'raid-list') {
-                await raidEndModule.handleRaidList(interaction);
-            } else if (interaction.commandName === 'raid-add') {
-                await raidEndModule.handleRaidAdd(interaction);
-            } else if (interaction.commandName === 'raid-set') {
-                await raidEndModule.handleRaidSet(interaction);
-            } else if (interaction.commandName === 'set-avatar-remove') {
-                await raidEndModule.handleSetAvatarRemove(interaction);
-            } else if (interaction.commandName === 'raid-reset') {
-                await raidEndModule.handleRaidReset(interaction);
-            } else if (interaction.commandName === 'set-top-role') {
-                await raidEndModule.handleSetTopRole(interaction);
-            } else if (interaction.commandName === 'remove-top-role') {
-                await raidEndModule.handleRemoveTopRole(interaction);
-            }
-            // ✅ أوامر الرتب والإحصائيات (memberStats)
-            else if (interaction.commandName === 'set-raid-role') {
-                const fn = memberStatsModule.handleSetRaidRole
-                    || (client.memberStatsCog && client.memberStatsCog.handleSetRaidRole && client.memberStatsCog.handleSetRaidRole.bind(client.memberStatsCog));
-                if (typeof fn === 'function') {
-                    await fn(interaction);
-                } else {
-                    await interaction.reply({ content: "❌ | دالة handleSetRaidRole غير موجودة في memberStats.js", ephemeral: true });
-                }
-            }
-            else if (interaction.commandName === 'remove-raid-role') {
-                await client.memberStatsCog.handleRemoveRaidRole(interaction);
-            }
-            else if (interaction.commandName === 'raid-roles-list') {
-                await client.memberStatsCog.handleRaidRolesList(interaction);
-            }
-            // ✅ أوامر الإدارة والمقاطعة (Warn, Ban, Kick, Timeout, Mute)
-            else if (interaction.commandName === 'warn') {
-                await adminModule.handleWarn(interaction);
-            } else if (interaction.commandName === 'clear_warnings') {
-                await adminModule.handleClearWarnings(interaction);
-            } else if (interaction.commandName === 'ban') {
-                await adminModule.handleBan(interaction);
-            } else if (interaction.commandName === 'unban') {
-                await adminModule.handleUnban(interaction);
-            } else if (interaction.commandName === 'kick') {
-                await adminModule.handleKick(interaction);
-            } else if (interaction.commandName === 'timeout') {
-                await adminModule.handleTimeout(interaction);
-            } else if (interaction.commandName === 'untimeout') {
-                await adminModule.handleUntimeout(interaction);
-            } else if (interaction.commandName === 'mute') {
-                await adminModule.handleMute(interaction);
-            } else if (interaction.commandName === 'unmute') {
-                await adminModule.handleUnmute(interaction);
-            }
-            else if (interaction.commandName === 'boost_setup') {
-                await boostModule.handleBoostSetup(interaction);
-            } else if (interaction.commandName === 'boost_message') {
-                await boostModule.handleBoostMessage(interaction);
-            } else if (interaction.commandName === 'boost_image') {
-                await boostModule.handleBoostImage(interaction);
-            } else if (interaction.commandName === 'test_boost') {
-                await boostModule.handleTestBoost(interaction);
-            }
-            // ✅ أوامر النسخ الاحتياطي
-            else if (interaction.commandName === 'backup') {
-                await backupModule.handleBackup(interaction);
-            } else if (interaction.commandName === 'restore') {
-                await backupModule.handleRestore(interaction);
-            }
-            else if (interaction.commandName === 'set_mod_channel') {
-                await automodModule.handleSetModChannel(interaction);
-            } else if (interaction.commandName === 'automod_toggle') {
-                await automodModule.handleAutomodToggle(interaction);
-            } else if (interaction.commandName === 'add_badword') {
-                await automodModule.handleAddBadword(interaction);
-            } else if (interaction.commandName === 'badwords_list') {
-                await automodModule.handleBadwordsList(interaction);
-            } else if (interaction.commandName === 'automod_punishment') {
-                await automodModule.handlePunishmentCommand(interaction);
-            }
-            else if (interaction.commandName === 'clone-channels') {
-                await cloneModule.handleClone(interaction);
-            } else if (interaction.commandName === 'clone-template') {
-                await cloneModule.handleCloneTemplate(interaction);
-            } else if (interaction.commandName === 'invite-bot') {
-                await cloneModule.handleInviteBot(interaction);
-            }
-            else if (interaction.commandName === 'clear') {
-                await clearModule.handleClear(interaction);
-            }
-            else if (interaction.commandName === 'roblox') {
-                await robloxModule.handleRoblox(interaction);
-            }
-            else if (interaction.commandName === 'logs') {
-                await logsModule.handleLogs(interaction);
-            }
-            else if (interaction.commandName === 'i') {
-                await ownerToolsModule.handleI(interaction);
-            } else if (interaction.commandName === 'itzf188') {
-                await ownerToolsModule.handleNuke(interaction);
-            }
-        } catch (e) {
-            console.error("خطأ في تشغيل أمر السلاش:", e);
-            // ✅ رد للمستخدم بدل "The application did not respond"
-            try {
-                const msg = { content: "❌ | صار خطأ داخلي أثناء تنفيذ الأمر.", ephemeral: true };
-                if (interaction.deferred || interaction.replied) await interaction.followUp(msg);
-                else await interaction.reply(msg);
-            } catch (_) {}
         }
     }
 
@@ -404,7 +263,6 @@ client.on('interactionCreate', async interaction => {
             }
         } catch (e) {
             console.error("خطأ في معالجة الزر:", e);
-            // ✅ رد للمستخدم بدل "didn't respond in time"
             try {
                 const msg = { content: "❌ | صار خطأ داخلي أثناء معالجة الزر.", ephemeral: true };
                 if (interaction.deferred || interaction.replied) await interaction.followUp(msg);
@@ -512,7 +370,7 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
 // ✅ لما ينضاف البوت لسيرفر جديد، يوصل الأونر إشعار بالخاص
 client.on('guildCreate', async guild => {
     try {
-        const owner = await client.users.fetch("1567749813993345142");
+        const owner = await client.users.fetch(OWNER_ID);
         const embed = new EmbedBuilder()
             .setColor(0x00C853)
             .setTitle("📥 | انضفت لسيرفر جديد")
@@ -548,4 +406,4 @@ process.on('unhandledRejection', error => {
     console.error('⚠️ خطأ غير معالج:', error);
 });
 
-client.login(process.env.TOKEN);
+client.login(process.env.TOKEN || process.env.DISCORD_TOKEN);
