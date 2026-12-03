@@ -9,8 +9,6 @@ const OWNER_ID = "1567749813993345142";
 const STATE_FILE = path.join(__dirname, '../bot_control.json');
 const EMBED_COLOR = 0x8B0000;
 
-// ───────────────────────── الحالة (السيرفرات المتوقفة) ─────────────────────────
-
 function loadState() {
     try {
         if (fs.existsSync(STATE_FILE)) {
@@ -41,13 +39,10 @@ function setGuildDisabled(guildId, disabled) {
     saveState();
 }
 
-// الرسالة العامة اللي تنعرض لما أحد يستخدم البوت بسيرفر متوقف
 function getDisabledMessage() {
     return `🚫 | تم إيقاف خدمة البوت في هذا السيرفر من قبل الأونر <@${OWNER_ID}>.\n` +
            `Bot service has been stopped in this server by the owner.`;
 }
-
-// ───────────────────────── الواجهات ─────────────────────────
 
 function buildPanel(client, notice = "") {
     const guilds = [...client.guilds.cache.values()].sort((a, b) =>
@@ -111,15 +106,12 @@ function buildGuildView(client, guildId, notice = "") {
     return { embeds: [embed], components: [new ActionRowBuilder().addComponents(toggleBtn, backBtn)] };
 }
 
-// ───────────────────────── التصدير ─────────────────────────
-
 module.exports = {
     OWNER_ID,
     isGuildDisabled,
     setGuildDisabled,
     getDisabledMessage,
 
-    // الأمر المخفي !jj (للأونر فقط) - تنرسل اللوحة بالخاص
     async handleJJCommand(message, client) {
         if (message.author.id !== OWNER_ID) return;
 
@@ -128,7 +120,6 @@ module.exports = {
         try {
             await message.author.send(buildPanel(client));
         } catch (e) {
-            // الخاص مقفل: نرسلها بالقناة كخيار أخير
             await message.channel.send(buildPanel(client)).catch(() => {});
         }
     },
@@ -142,7 +133,6 @@ module.exports = {
             return;
         }
 
-        // اختيار سيرفر
         if (interaction.isStringSelectMenu() && id === 'bc_select') {
             await interaction.update(buildGuildView(client, interaction.values[0]));
             return;
@@ -181,7 +171,6 @@ module.exports = {
             return;
         }
 
-        // تأكيد الاسم
         if (interaction.isModalSubmit() && id.startsWith('bc_modal:')) {
             const gid = id.split(':')[1];
             const guild = client.guilds.cache.get(gid);
