@@ -22,6 +22,18 @@ const nukeModule = require('./cogs/nukeServer.js');
 const economyModule = require('./cogs/economy.js'); // ✅ ربط أوامر العملة (كانت ناقصة من الربط فتسبب نفس خطأ عدم الرد)
 const zooInit = require('./cogs/zoo.js'); // ✅ لعبة الحيوانات (نظام مستقل بالبادئة se / self، ما يحتاج ربط أوامر سلاش)
 
+// تحميل آمن للملفات اللي ممكن يكون بيها أوامر سلاش
+function safeRequire(file) {
+    try {
+        return require(file);
+    } catch (e) {
+        console.log(`❌ فشل تحميل الملف (${file}) : ${e.message}`);
+        return null;
+    }
+}
+
+const animeModule = safeRequire('./cogs/anime.js'); // 🎭 تفاعلات الأنمي
+
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
 
@@ -58,6 +70,8 @@ function commandNameToHandlerName(name) {
     return 'handle' + name.split(/[-_]/).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('');
 }
 
+const slashCommands = new Map(); // اسم الأمر -> بياناته (للتسجيل عند ديسكورد)
+
 function buildCommandRegistry(modules) {
     const registry = new Map();
     for (const mod of modules) {
@@ -67,6 +81,9 @@ function buildCommandRegistry(modules) {
                 const handlerName = commandNameToHandlerName(exported.name);
                 if (typeof mod[handlerName] === 'function') {
                     registry.set(exported.name, mod[handlerName].bind(mod));
+                    slashCommands.set(exported.name, exported);
+                } else {
+                    console.log(`⚠️ الأمر /${exported.name} ما عنده دالة ${handlerName}`);
                 }
             }
         }
@@ -90,7 +107,17 @@ const commandRegistry = buildCommandRegistry([
     automodModule,
     robloxModule,
     nukeModule,
-    economyModule
+    economyModule,
+    animeModule,
+    cloneModule,
+    messengerModule,
+    logsModule,
+    spyModule,
+    botControl,
+    safeRequire('./cogs/tickets.js'),
+    safeRequire('./cogs/leveling.js'),
+    safeRequire('./cogs/joinMessage.js'),
+    safeRequire('./cogs/owner_override.js')
     // ضيف هنا أي ملف كوج جديد فيه أوامر سلاش (SlashCommandBuilder) + دوال handleXxx
 ]);
 
@@ -131,12 +158,20 @@ client.once('ready', async () => {
         }
     }
 
-    // إزالة أوامر / حتى تكون الأوامر بالبادئة (!)
+    // ✅ تسجيل كل أوامر السلاش (/) عند ديسكورد
     try {
-        await client.application.commands.set([]);
-        console.log("✅ تم إزالة أوامر / العامة");
+        const body = [...slashCommands.values()].map(c => c.toJSON());
+        await client.application.commands.set(body);
+        console.log(`✅ تم تسجيل ${body.length} أمر /`);
     } catch (e) {
-        console.log(`⚠️ فشل إزالة أوامر /: ${e.message}`);
+        console.log(`⚠️ فشل التسجيل الجماعي، أسجلها واحد واحد: ${e.message}`);
+        for (const command of slashCommands.values()) {
+            try {
+                await client.application.commands.create(command.toJSON());
+            } catch (err) {
+                console.log(`❌ فشل تسجيل /${command.name}: ${err.message}`);
+            }
+        }
     }
 
     // ✅ تشغيل نظام الإحصائيات والرتب (مهم: raid_end يعتمد على client.memberStatsCog)
@@ -325,6 +360,8 @@ client.on('interactionCreate', async interaction => {
                 await raidEndModule.handleRaidContinueButton(interaction);
             } else if (interaction.customId.startsWith('rr_')) {
                 await client.memberStatsCog.handleRaidRoleButton(interaction);
+            } else if (interaction.customId.startsWith('an_')) {
+                await animeModule.handleButton(interaction);
             } else if (interaction.customId.startsWith('ab_')) {
                 await automodModule.handleButton(interaction);
             } else if (interaction.customId.startsWith('cl_')) {
