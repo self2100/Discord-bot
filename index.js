@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, Collection, Partials, EmbedBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, Collection, Partials, EmbedBuilder, SlashCommandBuilder } = require('discord.js');
 const botControl = require('./cogs/botControl.js');
 const spyModule = require('./cogs/spy.js');
 const welcomeModule = require('./cogs/welcome.js');
@@ -19,6 +19,8 @@ const messengerModule = require('./cogs/messenger.js'); // ✅ الأمر !mss (
 const robloxModule = require('./cogs/roblox.js'); // ✅ ربط أمر roblox
 const logsModule = require('./cogs/logs.js'); // ✅ نظام اللوقات (السجلات)
 const nukeModule = require('./cogs/nukeServer.js');
+const economyModule = require('./cogs/economy.js'); // ✅ ربط أوامر العملة (كانت ناقصة من الربط فتسبب نفس خطأ عدم الرد)
+const zooInit = require('./cogs/zoo.js'); // ✅ لعبة الحيوانات (نظام مستقل بالبادئة se / self، ما يحتاج ربط أوامر سلاش)
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -50,6 +52,48 @@ const client = new Client({
 
 client.commands = new Collection();
 
+// ───────────────────────── نظام ربط أوامر السلاش بمعالجاتها تلقائياً ─────────────────────────
+// يحوّل اسم الأمر (مثل raid-add أو boost_message) إلى اسم الدالة المتوقعة (handleRaidAdd / handleBoostMessage)
+function commandNameToHandlerName(name) {
+    return 'handle' + name.split(/[-_]/).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('');
+}
+
+function buildCommandRegistry(modules) {
+    const registry = new Map();
+    for (const mod of modules) {
+        if (!mod) continue;
+        for (const exported of Object.values(mod)) {
+            if (exported instanceof SlashCommandBuilder) {
+                const handlerName = commandNameToHandlerName(exported.name);
+                if (typeof mod[handlerName] === 'function') {
+                    registry.set(exported.name, mod[handlerName].bind(mod));
+                }
+            }
+        }
+    }
+    return registry;
+}
+
+const commandRegistry = buildCommandRegistry([
+    raidStartModule,
+    raidEndModule,
+    boostModule,
+    adminModule,
+    welcomeModule,
+    leaveModule,
+    activityModule,
+    translatorModule,
+    ownerToolsModule,
+    backupModule,
+    memberStatsModule,
+    clearModule,
+    automodModule,
+    robloxModule,
+    nukeModule,
+    economyModule
+    // ضيف هنا أي ملف كوج جديد فيه أوامر سلاش (SlashCommandBuilder) + دوال handleXxx
+]);
+
 client.once('ready', async () => {
     console.log(`البوت جاهز الان ويعمل باسم ${client.user.tag} (ID: ${client.user.id})`);
 
@@ -61,7 +105,7 @@ client.once('ready', async () => {
         "boost",
         "botControl",
         "clear",
-        "economy",
+        "economy", // ✅ كان محمّل باللوق فقط بدون ربط أوامره — تم ربطه الآن أعلاه
         "joinMessage",
         "leave",
         "leveling",
@@ -119,6 +163,15 @@ client.once('ready', async () => {
     } catch (e) {
         console.log(`⚠️ خطأ في بدء نظام الحالة: ${e.message}`);
     }
+
+    // ✅ تشغيل لعبة الحيوانات (zoo.js) — الملف يصدّر دالة تاخذ الـ client مباشرة
+    try {
+        zooInit(client);
+    } catch (e) {
+        console.log(`❌ فشل تشغيل لعبة الحيوانات (zoo.js): ${e.message}`);
+    }
+
+    console.log(`📋 | عدد أوامر السلاش المربوطة بمعالجاتها: ${commandRegistry.size}`);
 });
 
 client.on('messageCreate', async message => {
@@ -243,6 +296,26 @@ client.on('interactionCreate', async interaction => {
             }
             return;
         }
+    }
+
+    // ✅ معالجة أوامر السلاش (/) — هذا كان ناقص وهو سبب "The application did not respond"
+    if (interaction.isChatInputCommand()) {
+        const handler = commandRegistry.get(interaction.commandName);
+        if (handler) {
+            try {
+                await handler(interaction);
+            } catch (e) {
+                console.error(`خطأ في تنفيذ أمر /${interaction.commandName}:`, e);
+                const msg = { content: "❌ | صار خطأ داخلي أثناء تنفيذ الأمر.", ephemeral: true };
+                try {
+                    if (interaction.deferred || interaction.replied) await interaction.followUp(msg);
+                    else await interaction.reply(msg);
+                } catch (_) {}
+            }
+        } else {
+            console.log(`⚠️ لا يوجد معالج مسجل للأمر: ${interaction.commandName}`);
+        }
+        return;
     }
 
     if (interaction.isButton()) {
