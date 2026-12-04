@@ -295,7 +295,9 @@ module.exports = {
         await interaction.reply({ ...buildListView(interaction.guildId, 0), ephemeral: true });
     },
 
-    async handlePunishmentCommand(interaction) {
+    // ✅ تم تصحيح اسم الدالة من handlePunishmentCommand إلى handleAutomodPunishment
+    // عشان يطابق اسم الأمر automod_punishment في نظام الربط التلقائي بالملف الرئيسي (index.js)
+    async handleAutomodPunishment(interaction) {
         await interaction.reply({ ...buildPunishmentView(interaction.guildId), ephemeral: true });
     },
 
