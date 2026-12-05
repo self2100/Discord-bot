@@ -33,6 +33,7 @@ function safeRequire(file) {
 }
 
 const animeModule = safeRequire('./cogs/anime.js'); // 🎭 تفاعلات الأنمي
+const lineBotsModule = safeRequire('./cogs/lineBots.js'); // 🤖 بوتات روبلوكس (لاين)
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -114,6 +115,7 @@ const commandRegistry = buildCommandRegistry([
     logsModule,
     spyModule,
     botControl,
+    lineBotsModule, // 🤖 أمر /line-bot (add / list / remove)
     safeRequire('./cogs/tickets.js'),
     safeRequire('./cogs/leveling.js'),
     safeRequire('./cogs/joinMessage.js'),
@@ -136,6 +138,7 @@ client.once('ready', async () => {
         "joinMessage",
         "leave",
         "leveling",
+        "lineBots",
         "memberStats",
         "nukeServer",
         "owner_override",
@@ -204,6 +207,13 @@ client.once('ready', async () => {
         zooInit(client);
     } catch (e) {
         console.log(`❌ فشل تشغيل لعبة الحيوانات (zoo.js): ${e.message}`);
+    }
+
+    // 🤖 تشغيل فحص بوتات روبلوكس (لاين)
+    try {
+        lineBotsModule.init(client);
+    } catch (e) {
+        console.log(`❌ فشل تشغيل lineBots: ${e.message}`);
     }
 
     console.log(`📋 | عدد أوامر السلاش المربوطة بمعالجاتها: ${commandRegistry.size}`);
@@ -419,6 +429,9 @@ client.on('interactionCreate', async interaction => {
                 await automodModule.handleModal(interaction);
             } else if (interaction.customId.startsWith('ms_')) {
                 await messengerModule.handleModal(interaction);
+            } else if (interaction.customId.startsWith('lb_')) {
+                // 🤖 نافذة إضافة بوت روبلوكس (لاين)
+                await lineBotsModule.handleModal(interaction);
             }
         } catch (e) {
             console.error("خطأ في معالجة Modal:", e);
