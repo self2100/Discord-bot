@@ -248,17 +248,14 @@ async function tick(client, bot) {
 }
 
 /* ---------------- الأوامر ---------------- */
-const lineBotAdd = new SlashCommandBuilder()
-  .setName('line-bot-add').setDescription('إضافة بوت لاين جديد')
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
-
-const lineBotsList = new SlashCommandBuilder()
-  .setName('line-bots-list').setDescription('عرض البوتات مرتبة من الأقل وقتاً للأعلى');
-
-const lineBotRemove = new SlashCommandBuilder()
-  .setName('line-bot-remove').setDescription('إيقاف بوت')
-  .addStringOption((o) => o.setName('username').setDescription('يوزر الحساب').setRequired(true))
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+// أمر واحد بثلاث أوامر فرعية: /line-bot add | list | remove
+const lineBot = new SlashCommandBuilder()
+  .setName('line-bot').setDescription('إدارة بوتات روبلوكس (لاين)')
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  .addSubcommand((sc) => sc.setName('add').setDescription('إضافة بوت لاين جديد'))
+  .addSubcommand((sc) => sc.setName('list').setDescription('عرض البوتات مرتبة من الأقل وقتاً للأعلى'))
+  .addSubcommand((sc) => sc.setName('remove').setDescription('إيقاف بوت')
+    .addStringOption((o) => o.setName('username').setDescription('يوزر الحساب').setRequired(true)));
 
 const remaining = (b) => (b.status === 'waiting' ? Math.max(0, MAX_WAIT - (Date.now() - b.joinedAt)) : MAX_WAIT);
 const fmt = (ms) => `${Math.floor(ms / 60000)}د ${Math.floor((ms % 60000) / 1000)}ث`;
@@ -297,11 +294,11 @@ function init(client) {
   setInterval(() => bots.forEach((b) => tick(client, b)), TICK);
 }
 
-async function handleLineBotAdd(interaction) {
+async function lineBotAddCmd(interaction) {
   return interaction.showModal(buildModal());
 }
 
-async function handleLineBotsList(interaction) {
+async function lineBotListCmd(interaction) {
   const list = [...bots.values()].sort((a, b) => remaining(a) - remaining(b));
   const e = new EmbedBuilder().setColor(0x3498db).setTitle(`🤖 بوتات اللاين (${list.length})`)
     .setDescription(list.length
@@ -310,11 +307,19 @@ async function handleLineBotsList(interaction) {
   return interaction.reply({ embeds: [e] });
 }
 
-async function handleLineBotRemove(interaction) {
+async function lineBotRemoveCmd(interaction) {
   const b = bots.get(interaction.options.getString('username').toLowerCase());
   if (!b) return interaction.reply({ content: 'ما لقيت هالبوت.', ephemeral: true });
   await finish(interaction.client, b, `تم إيقافه يدوياً بواسطة <@${interaction.user.id}>`);
   return interaction.reply({ content: 'تم ✅', ephemeral: true });
+}
+
+// معالج الأمر /line-bot (يوزّع حسب الأمر الفرعي)
+async function handleLineBot(interaction) {
+  const sub = interaction.options.getSubcommand();
+  if (sub === 'add') return lineBotAddCmd(interaction);
+  if (sub === 'list') return lineBotListCmd(interaction);
+  if (sub === 'remove') return lineBotRemoveCmd(interaction);
 }
 
 // نافذة الإضافة (customId يبدأ بـ lb_)
@@ -344,8 +349,4 @@ async function handleModal(interaction) {
   }
 }
 
-module.exports = {
-  lineBotAdd, lineBotsList, lineBotRemove,
-  handleLineBotAdd, handleLineBotsList, handleLineBotRemove,
-  handleModal, init,
-};
+module.exports = { lineBot, handleLineBot, handleModal, init };
