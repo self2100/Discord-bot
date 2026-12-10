@@ -34,6 +34,7 @@ function safeRequire(file) {
 
 const animeModule = safeRequire('./cogs/anime.js'); // 🎭 تفاعلات الأنمي
 const lineBotsModule = safeRequire('./cogs/lineBots.js'); // 🤖 بوتات روبلوكس (لاين)
+const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السيرفر والألعاب الفردية
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -122,6 +123,14 @@ const commandRegistry = buildCommandRegistry([
     safeRequire('./cogs/owner_override.js')
     // ضيف هنا أي ملف كوج جديد فيه أوامر سلاش (SlashCommandBuilder) + دوال handleXxx
 ]);
+
+// 🎮 ربط أوامر الألعاب (أمرين فيهم أوامر فرعية: /العاب_السيرفر و /العاب_فردية)
+if (gamesModule && Array.isArray(gamesModule.commands)) {
+    for (const cmd of gamesModule.commands) {
+        slashCommands.set(cmd.name, cmd);
+        commandRegistry.set(cmd.name, gamesModule.handleCommand);
+    }
+}
 
 client.once('ready', async () => {
     console.log(`البوت جاهز الان ويعمل باسم ${client.user.tag} (ID: ${client.user.id})`);
@@ -368,6 +377,8 @@ client.on('interactionCreate', async interaction => {
         try {
             if (interaction.customId === 'raid_continue_btn') {
                 await raidEndModule.handleRaidContinueButton(interaction);
+            } else if (interaction.customId.startsWith('gm_')) {
+                // 🎮 أزرار الألعاب: تتعامل معها الـ collectors داخل games.js (ما نسوي شي هنا)
             } else if (interaction.customId.startsWith('rr_')) {
                 await client.memberStatsCog.handleRaidRoleButton(interaction);
             } else if (interaction.customId.startsWith('an_')) {
