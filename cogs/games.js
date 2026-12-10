@@ -1,13 +1,12 @@
 const {
-    SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+    EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
     StringSelectMenuBuilder, ComponentType
 } = require('discord.js');
 
 // ═════════════════════════════ أدوات عامة ═════════════════════════════
 
 const COLOR = 0x5865F2;
-const SERVER_CMD = 'العاب_السيرفر';
-const SOLO_CMD = 'العاب_فردية';
+const PREFIX = '!';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rand = n => Math.floor(Math.random() * n);
@@ -973,77 +972,114 @@ const SOLO = {
     'اكشف': oddGame
 };
 
-// ═════════════════════════════ تعريف الأوامر ═════════════════════════════
+// ═════════════════════════════ أوامر البادئة (!) ═════════════════════════════
 
-const serverGamesCommand = new SlashCommandBuilder()
-    .setName(SERVER_CMD)
-    .setDescription('ألعاب جماعية للسيرفر')
-    .addSubcommand(s => s.setName('روليت').setDescription('طرد عشوائي لين يبقى فائز واحد'))
-    .addSubcommand(s => s.setName('xo').setDescription('إكس أو ضد لاعب ثاني'))
-    .addSubcommand(s => s.setName('مافيا').setDescription('لعبة المافيا (4 إلى 12 لاعب)'))
-    .addSubcommand(s => s.setName('كراسي').setDescription('الكراسي الموسيقية'))
-    .addSubcommand(s => s.setName('حجرة').setDescription('حجرة ورقة مقص ضد لاعب'))
-    .addSubcommand(s => s.setName('نرد').setDescription('ارمِ النرد وأعلى مجموع يفوز'))
-    .addSubcommand(s => s.setName('عجلة').setDescription('عجلة الحظ تختار فائز'))
-    .addSubcommand(s => s.setName('hotxo').setDescription('إكس أو الساخنة: العلامات القديمة تختفي'))
-    .addSubcommand(s => s.setName('غميضة').setDescription('واحد يختبئ والباقي يدوّرون عليه'))
-    .addSubcommand(s => s.setName('ريبلكا').setDescription('احفظ التسلسل وأعد كتابته'))
-    .addSubcommand(s => s.setName('خمن').setDescription('خمن الرقم من 1 إلى 100'));
+const SERVER_LIST = [
+    ['روليت', 'طرد عشوائي لين يبقى فائز'],
+    ['xo', 'إكس أو ضد لاعب'],
+    ['مافيا', 'مافيا من 4 إلى 12 لاعب'],
+    ['كراسي', 'الكراسي الموسيقية'],
+    ['حجرة', 'حجرة ورقة مقص'],
+    ['نرد', 'أعلى مجموع نرد يفوز'],
+    ['عجلة', 'عجلة الحظ'],
+    ['hotxo', 'إكس أو والعلامات القديمة تختفي'],
+    ['غميضة', 'واحد يختبئ والباقي يدوّرون'],
+    ['ريبلكا', 'احفظ التسلسل وأعد كتابته'],
+    ['خمن', 'خمن الرقم من 1 إلى 100']
+];
 
-const soloGamesCommand = new SlashCommandBuilder()
-    .setName(SOLO_CMD)
-    .setDescription('ألعاب فردية')
-    .addSubcommand(s => s.setName('زر').setDescription('اضغط الزر بأسرع وقت'))
-    .addSubcommand(s => s.setName('اسرع').setDescription('اكتب العبارة بأسرع وقت'))
-    .addSubcommand(s => s.setName('فكك').setDescription('فكك الكلمة إلى حروف'))
-    .addSubcommand(s => s.setName('ادمج').setDescription('ادمج الحروف في كلمة'))
-    .addSubcommand(s => s.setName('اعلام').setDescription('خمن اسم الدولة من علمها'))
-    .addSubcommand(s => s.setName('اعكس').setDescription('اكتب الكلمة بالعكس'))
-    .addSubcommand(s => s.setName('حرف').setDescription('اكتشف الحرف الناقص'))
-    .addSubcommand(s => s.setName('صحح').setDescription('صحح الخطأ الإملائي'))
-    .addSubcommand(s => s.setName('ترتيب').setDescription('رتب الحروف المبعثرة'))
-    .addSubcommand(s => s.setName('الوان').setDescription('اكتب اسم اللون'))
-    .addSubcommand(s => s.setName('ايموجي').setDescription('خمن اسم الإيموجي'))
-    .addSubcommand(s => s.setName('اكشف').setDescription('اكتشف الإيموجي المختلف'));
+const SOLO_LIST = [
+    ['زر', 'اضغط الزر بأسرع وقت'],
+    ['اسرع', 'اكتب العبارة بأسرع وقت'],
+    ['فكك', 'فكك الكلمة لحروف'],
+    ['ادمج', 'ادمج الحروف بكلمة'],
+    ['اعلام', 'خمن الدولة من علمها'],
+    ['اعكس', 'اكتب الكلمة بالعكس'],
+    ['حرف', 'اكتشف الحرف الناقص'],
+    ['صحح', 'صحح الخطأ الإملائي'],
+    ['ترتيب', 'رتب الحروف المبعثرة'],
+    ['الوان', 'اكتب اسم اللون'],
+    ['ايموجي', 'خمن اسم الإيموجي'],
+    ['اكشف', 'اكتشف الإيموجي المختلف']
+];
 
-// ═════════════════════════════ المعالج الرئيسي ═════════════════════════════
+// اسم اللعبة (بعد التوحيد) -> بياناتها
+const LOOKUP = new Map();
+for (const [name, fn] of Object.entries(SERVER)) LOOKUP.set(norm(name), { name, fn, type: 'server' });
+for (const [name, fn] of Object.entries(SOLO)) LOOKUP.set(norm(name), { name, fn, type: 'solo' });
+
+function listEmbed() {
+    const fmt = list => list.map(([n, d]) => `\`-\` **${PREFIX}${n}** — ${d}`).join('\n');
+    return new EmbedBuilder()
+        .setColor(COLOR)
+        .setTitle('🎮 قائمة الألعاب')
+        .setDescription('اكتب علامة التعجب مع اسم اللعبة، مثال: `!xo` أو `!روليت`')
+        .addFields(
+            { name: '👥 ألعاب السيرفر', value: fmt(SERVER_LIST) },
+            { name: '🧍 ألعاب فردية', value: fmt(SOLO_LIST) }
+        );
+}
+
+// يحوّل الرسالة لكائن يشبه الـ interaction عشان نستخدم نفس كود الألعاب
+function wrap(message) {
+    let first = null;
+    const clean = opts => {
+        const o = typeof opts === 'string' ? { content: opts } : { ...opts };
+        delete o.fetchReply;
+        delete o.ephemeral;
+        return o;
+    };
+    return {
+        user: message.author,
+        channel: message.channel,
+        channelId: message.channelId,
+        guild: message.guild,
+        deferred: false,
+        replied: false,
+        async reply(opts) { first = await message.channel.send(clean(opts)); return first; },
+        async editReply(opts) { return first.edit(clean(opts)); },
+        async followUp(opts) { return message.channel.send(clean(opts)); }
+    };
+}
 
 const active = new Set();
 
-async function handleCommand(interaction) {
-    if (!interaction.guild) {
-        return interaction.reply({ content: '❌ | الألعاب داخل السيرفرات فقط.', ephemeral: true });
-    }
-    const isServer = interaction.commandName === SERVER_CMD;
-    const sub = interaction.options.getSubcommand();
-    const fn = (isServer ? SERVER : SOLO)[sub];
-    if (!fn) return interaction.reply({ content: '❌ | لعبة غير معروفة.', ephemeral: true });
+// يرجع true إذا الرسالة كانت أمر ألعاب (عشان index يوقف باقي المعالجة)
+async function handleMessage(message) {
+    if (message.author.bot || !message.guild) return false;
+    const content = message.content.trim();
+    if (!content.startsWith(PREFIX)) return false;
 
-    const key = isServer ? `ch:${interaction.channelId}` : `u:${interaction.user.id}`;
+    const word = norm(content.slice(PREFIX.length).split(/\s+/)[0] || '');
+    if (!word) return false;
+
+    if (word === 'العاب' || word === 'الالعاب') {
+        await message.channel.send({ embeds: [listEmbed()] }).catch(() => {});
+        return true;
+    }
+
+    const game = LOOKUP.get(word);
+    if (!game) return false;
+
+    const key = game.type === 'server' ? `ch:${message.channelId}` : `u:${message.author.id}`;
     if (active.has(key)) {
-        return interaction.reply({
-            content: isServer ? '⚠️ | فيه لعبة شغالة بهالروم، انتظر تخلص.' : '⚠️ | عندك لعبة شغالة، كمّلها أول.',
-            ephemeral: true
-        });
+        await message.reply({
+            content: game.type === 'server' ? '⚠️ | فيه لعبة شغالة بهالروم، انتظر تخلص.' : '⚠️ | عندك لعبة شغالة، كمّلها أول.',
+            allowedMentions: { repliedUser: false }
+        }).catch(() => {});
+        return true;
     }
 
     active.add(key);
     try {
-        await fn(interaction);
+        await game.fn(wrap(message));
     } catch (e) {
-        console.error(`خطأ في لعبة ${sub}:`, e);
-        try {
-            const m = { content: '❌ | صار خطأ أثناء اللعبة.', ephemeral: true };
-            if (interaction.deferred || interaction.replied) await interaction.followUp(m);
-            else await interaction.reply(m);
-        } catch (_) {}
+        console.error(`خطأ في لعبة ${game.name}:`, e);
+        await message.channel.send('❌ | صار خطأ أثناء اللعبة.').catch(() => {});
     } finally {
         active.delete(key);
     }
+    return true;
 }
 
-module.exports = {
-    // مصفوفة (مو SlashCommandBuilder مباشر) عشان index يسجلها يدوياً
-    commands: [serverGamesCommand, soloGamesCommand],
-    handleCommand
-};
+module.exports = { handleMessage };
