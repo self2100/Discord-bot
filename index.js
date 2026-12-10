@@ -124,14 +124,6 @@ const commandRegistry = buildCommandRegistry([
     // ضيف هنا أي ملف كوج جديد فيه أوامر سلاش (SlashCommandBuilder) + دوال handleXxx
 ]);
 
-// 🎮 ربط أوامر الألعاب (أمرين فيهم أوامر فرعية: /العاب_السيرفر و /العاب_فردية)
-if (gamesModule && Array.isArray(gamesModule.commands)) {
-    for (const cmd of gamesModule.commands) {
-        slashCommands.set(cmd.name, cmd);
-        commandRegistry.set(cmd.name, gamesModule.handleCommand);
-    }
-}
-
 client.once('ready', async () => {
     console.log(`البوت جاهز الان ويعمل باسم ${client.user.tag} (ID: ${client.user.id})`);
 
@@ -257,6 +249,15 @@ client.on('messageCreate', async message => {
         await automodModule.handleMessage(message);
     } catch (e) {
         console.error("خطأ في نظام الكلمات الممنوعة:", e);
+    }
+
+    // 🎮 الألعاب: !العاب (القائمة) و !xo و !روليت ... إلخ
+    try {
+        if (gamesModule && typeof gamesModule.handleMessage === 'function') {
+            if (await gamesModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في الألعاب:", e);
     }
 
     // !itzf188 **nuke**
