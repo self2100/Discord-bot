@@ -192,7 +192,7 @@ client.once('ready', async () => {
 
     // ✅ تشغيل نظام اللوقات
     try {
-        logsModule.initLogs(client);
+        logsModule.register(client, { isGuildDisabled: botControl.isGuildDisabled });
     } catch (e) {
         console.log(`❌ فشل تشغيل نظام اللوقات: ${e.message}`);
     }
