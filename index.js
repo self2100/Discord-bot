@@ -35,6 +35,7 @@ function safeRequire(file) {
 const animeModule = safeRequire('./cogs/anime.js'); // 🎭 تفاعلات الأنمي
 const lineBotsModule = safeRequire('./cogs/lineBots.js'); // 🤖 بوتات روبلوكس (لاين)
 const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السيرفر والألعاب الفردية
+const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -223,6 +224,26 @@ client.once('ready', async () => {
 client.on('messageCreate', async message => {
     if (message.author.bot) return;
 
+    // ⛔️ أمر !blacklist (للمالك فقط) - يشتغل حتى بالخاص وحتى بالسيرفرات المتوقفة
+    try {
+        if (blacklistModule && await blacklistModule.handleMessage(message)) return;
+    } catch (e) {
+        console.error("خطأ في أمر البلاك ليست:", e);
+    }
+
+    // ⛔️ الشخص المحظور: ما يقدر يستخدم البوت أبداً (خاص / سيرفر / منشن)
+    if (blacklistModule && blacklistModule.isBlacklisted(message.author.id)) {
+        const isDM = !message.guild;
+        const mentioned = message.mentions.has(client.user) && !message.mentions.everyone;
+        if ((isDM || mentioned) && blacklistModule.shouldNotify(message.author.id)) {
+            await message.reply({
+                content: blacklistModule.BLACKLIST_MESSAGE,
+                allowedMentions: { repliedUser: false }
+            }).catch(() => {});
+        }
+        return;
+    }
+
     const raw = message.content.trim();
     const lower = raw.toLowerCase();
 
@@ -340,6 +361,14 @@ client.on('messageCreate', async message => {
 });
 
 client.on('interactionCreate', async interaction => {
+    // ⛔️ الشخص المحظور: ما يقدر يستخدم أي أمر / زر / قائمة / نافذة
+    if (blacklistModule && blacklistModule.isBlacklisted(interaction.user.id)) {
+        if (interaction.isRepliable()) {
+            await interaction.reply({ content: blacklistModule.BLACKLIST_MESSAGE, ephemeral: true }).catch(() => {});
+        }
+        return;
+    }
+
     if (interaction.guild && botControl.isGuildDisabled(interaction.guild.id)) {
         if (interaction.user.id !== OWNER_ID) {
             if (interaction.isRepliable()) {
@@ -378,8 +407,8 @@ client.on('interactionCreate', async interaction => {
         try {
             if (interaction.customId === 'raid_continue_btn') {
                 await raidEndModule.handleRaidContinueButton(interaction);
-            } else if (interaction.customId.startsWith('gm_')) {
-                // 🎮 أزرار الألعاب: تتعامل معها الـ collectors داخل games.js (ما نسوي شي هنا)
+            } else if (interaction.customId.startsWith('gm_') || interaction.customId.startsWith('bl_')) {
+                // 🎮 أزرار الألعاب + ⛔️ أزرار البلاك ليست: تتعامل معها الـ collectors داخل ملفاتها (ما نسوي شي هنا)
             } else if (interaction.customId.startsWith('rr_')) {
                 await client.memberStatsCog.handleRaidRoleButton(interaction);
             } else if (interaction.customId.startsWith('an_')) {
@@ -475,6 +504,7 @@ client.on('interactionCreate', async interaction => {
 client.on('messageReactionAdd', async (reaction, user) => {
     try {
         if (user.bot) return;
+        if (blacklistModule && blacklistModule.isBlacklisted(user.id)) return;
         if (reaction.partial) await reaction.fetch();
         if (reaction.message.partial) await reaction.message.fetch();
 
