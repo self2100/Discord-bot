@@ -34,8 +34,10 @@ function safeRequire(file) {
 
 const animeModule = safeRequire('./cogs/anime.js'); // 🎭 تفاعلات الأنمي
 const lineBotsModule = safeRequire('./cogs/lineBots.js'); // 🤖 بوتات روبلوكس (لاين)
+const dashboardModule = safeRequire('./cogs/dashboard.js'); // 🌐 لوحة التحكم (السجلات والإعدادات)
 const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السيرفر والألعاب الفردية
 const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
+const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -125,6 +127,11 @@ const commandRegistry = buildCommandRegistry([
     // ضيف هنا أي ملف كوج جديد فيه أوامر سلاش (SlashCommandBuilder) + دوال handleXxx
 ]);
 
+if (dashboardModule && dashboardModule.dashboardCommand) {
+    slashCommands.set('dashboard', dashboardModule.dashboardCommand);
+    commandRegistry.set('dashboard', dashboardModule.handleDashboardCommand);
+}
+
 client.once('ready', async () => {
     console.log(`البوت جاهز الان ويعمل باسم ${client.user.tag} (ID: ${client.user.id})`);
 
@@ -197,6 +204,21 @@ client.once('ready', async () => {
         console.log(`❌ فشل تشغيل نظام اللوقات: ${e.message}`);
     }
 
+    // ✅ تشغيل نظام الحماية (Anti-Nuke)
+    try {
+        if (antinukeModule && antinukeModule.register) antinukeModule.register(client);
+        console.log("✅ تم تشغيل نظام الحماية (Anti-Nuke)");
+    } catch (e) {
+        console.log(`❌ فشل تشغيل نظام الحماية: ${e.message}`);
+    }
+
+    // 🌐 تشغيل الموقع (لوحة التحكم)
+    try {
+        if (dashboardModule && dashboardModule.start) dashboardModule.start(client);
+    } catch (e) {
+        console.log(`❌ فشل تشغيل لوحة التحكم: ${e.message}`);
+    }
+
     // تشغيل نظام تغيير الحالة التلقائي كل 24 ساعة
     try {
         ownerToolsModule.startPresenceLoop(client);
@@ -229,6 +251,13 @@ client.on('messageCreate', async message => {
         if (blacklistModule && await blacklistModule.handleMessage(message)) return;
     } catch (e) {
         console.error("خطأ في أمر البلاك ليست:", e);
+    }
+
+    // 🛡️ أمر !حماية (للمالك فقط) - يشتغل حتى بالخاص وحتى بالسيرفرات المتوقفة
+    try {
+        if (antinukeModule && await antinukeModule.handleMessage(message)) return;
+    } catch (e) {
+        console.error("خطأ في نظام الحماية:", e);
     }
 
     // ⛔️ الشخص المحظور: ما يقدر يستخدم البوت أبداً (خاص / سيرفر / منشن)
@@ -407,7 +436,7 @@ client.on('interactionCreate', async interaction => {
         try {
             if (interaction.customId === 'raid_continue_btn') {
                 await raidEndModule.handleRaidContinueButton(interaction);
-            } else if (interaction.customId.startsWith('gm_') || interaction.customId.startsWith('bl_')) {
+            } else if (interaction.customId.startsWith('gm_') || interaction.customId.startsWith('bl_') || interaction.customId.startsWith('anu_')) {
                 // 🎮 أزرار الألعاب + ⛔️ أزرار البلاك ليست: تتعامل معها الـ collectors داخل ملفاتها (ما نسوي شي هنا)
             } else if (interaction.customId.startsWith('rr_')) {
                 await client.memberStatsCog.handleRaidRoleButton(interaction);
