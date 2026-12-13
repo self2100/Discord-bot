@@ -7,8 +7,9 @@ const fs = require('fs');
 const path = require('path');
 
 const OWNER_ID = "1567749813993345142";
-const TRIGGER = "!حماية";
-const TRIGGER_LOGS = "!sec_logs";
+const normTrig = t => String(t).trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/\s+/g, ' ');
+const TRIGGER = normTrig("!حماية");       // يقبل !حماية و !حمايه
+const TRIGGER_LOGS = normTrig("!sec_logs");
 const DATA_FILE = path.join(__dirname, '../antinuke_data.json');
 const WINDOW_MS = 10 * 60 * 1000; // 10 دقايق
 
@@ -24,16 +25,16 @@ const LIMITS = {
 
 // الحمايات اللي تسأل عنها رسالة !حماية، بالترتيب
 const PROTECTIONS = [
-    ['mass_bans', '🔨 Mass bans', 'إيقاف الباندات الجماعية بوقت قصير'],
-    ['mass_kicks', '👢 Mass kicks', 'إيقاف الطردات الجماعية بوقت قصير'],
-    ['channel_creates', '📁 Channel creates', 'إيقاف إنشاء رومات جماعي (نيوك)'],
-    ['channel_deletes', '🗑️ Channel deletes', 'إيقاف حذف الرومات الجماعي وإرجاعها'],
-    ['role_creates', '🎭 Role creates', 'إيقاف إنشاء رتب جماعي'],
-    ['role_deletes', '🗑️ Role deletes', 'إيقاف حذف الرتب الجماعي وإرجاعها'],
-    ['bot_adds', '🤖 Bot adds', 'طرد أي بوت ينضاف من عضو غير موثوق'],
-    ['member_prunes', '🧹 Member prunes', 'معاقبة من يسوي تقليم أعضاء جماعي (Prune)'],
-    ['staff_roles_given', '🛡️ Giving staff roles', 'سحب أي رتبة صلاحيات خطيرة تنعطى لعضو'],
-    ['staff_role_edits', '⚙️ Staff role edits', 'إرجاع أي تعديل صلاحيات على رتبة إدارية']
+    ['mass_bans', '🔨 Mass bans', 'Stop mass bans in a short time window.\nإيقاف الباندات الجماعية بوقت قصير (ويفك الحظر عنهم).'],
+    ['mass_kicks', '👢 Mass kicks', 'Stop mass kicks in a short time window.\nإيقاف الطردات الجماعية بوقت قصير.'],
+    ['channel_creates', '📁 Channel creates', 'Stop mass channel creation used to hide raids.\nإيقاف إنشاء الرومات الجماعي (ويحذف اللي انسوّى).'],
+    ['channel_deletes', '🗑️ Channel deletes', 'Stop mass channel deletion during nuke attempts.\nإيقاف حذف الرومات الجماعي (ويرجّع الرومات بنفس الاسم).'],
+    ['role_creates', '🎭 Role creates', 'Stop mass role creation.\nإيقاف إنشاء الرتب الجماعي (ويحذف اللي انسوّى).'],
+    ['role_deletes', '🗑️ Role deletes', 'Stop mass role deletion.\nإيقاف حذف الرتب الجماعي (ويرجّع الرتب بنفس الاسم والصلاحيات).'],
+    ['bot_adds', '🤖 Bot adds', "Kicks a bot added by a member who isn't exempt, and punishes that member.\nيطرد أي بوت ينضاف من عضو غير مستثنى ويعاقب اللي أضافه."],
+    ['member_prunes', '🧹 Member prunes', 'Punishes whoever runs a member prune.\nيعاقب اللي يسوي تقليم أعضاء (Prune).'],
+    ['staff_roles_given', '🛡️ Giving staff roles', 'Fires when a member is given a role with Administrator, Kick Members, Ban Members, Manage Channels, Manage Roles, Manage Server, Manage Webhooks, Manage Messages, Manage Threads or Manage Nicknames. Takes the role back off the member and punishes whoever gave it.'],
+    ['staff_role_edits', '⚙️ Staff role edits', 'Fires on any permission edit to a role that has Administrator, Kick Members, Ban Members, Manage Channels, Manage Roles, Manage Server, Manage Webhooks, Manage Messages, Manage Threads or Manage Nicknames. Reverts the change and punishes whoever edited it.']
 ];
 
 const DANGEROUS_PERMS = [
@@ -387,11 +388,14 @@ async function stepByStep(channel, guild, existing) {
             new ButtonBuilder().setCustomId('anu_yes').setLabel('نعم').setStyle(ButtonStyle.Success).setEmoji('✅'),
             new ButtonBuilder().setCustomId('anu_no').setLabel('لا').setStyle(ButtonStyle.Secondary).setEmoji('❌')
         );
+        const limitInfo = LIMITS[key]
+            ? `\n\n**LIMIT PER 10 MINUTES:** ${LIMITS[key]}\n**PUNISHMENT:** Remove all roles`
+            : `\n\n**PUNISHMENT:** Remove all roles`;
         const current = existing ? `\n\nالحالة الحالية: ${defaults[key] ? '✅ مفعّلة' : '❌ غير مفعّلة'}` : '';
         const embed = new EmbedBuilder()
             .setColor(0x5865F2)
             .setTitle(`🛡️ الحماية ${i + 1}/${PROTECTIONS.length}: ${title}`)
-            .setDescription(`${desc}${current}\n\nتبين تفعّلينها بسيرفر **${guild.name}**؟`);
+            .setDescription(`${desc}${limitInfo}${current}\n\nتبين تفعّلينها بسيرفر **${guild.name}**؟`);
 
         if (!msg) msg = await channel.send({ embeds: [embed], components: [row] });
         else await msg.edit({ embeds: [embed], components: [row] });
@@ -417,6 +421,35 @@ async function stepByStep(channel, guild, existing) {
         embeds: [new EmbedBuilder().setColor(0x57F287).setTitle(`🛡️ تم تفعيل نظام الحماية لسيرفر ${guild.name}`).setDescription(summary)],
         components: []
     }).catch(() => {});
+}
+
+// سؤال نعم/لا. يرجع true / false، أو null لو انتهى الوقت
+async function askYesNo(channel, text) {
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('anu_yes').setLabel('نعم').setStyle(ButtonStyle.Success).setEmoji('✅'),
+        new ButtonBuilder().setCustomId('anu_no').setLabel('لا').setStyle(ButtonStyle.Secondary).setEmoji('❌')
+    );
+    const msg = await channel.send({ content: text, components: [row] });
+    const click = await msg.awaitMessageComponent({
+        componentType: ComponentType.Button, filter: i => i.user.id === OWNER_ID, time: 60000
+    }).catch(() => null);
+    if (!click) {
+        await msg.edit({ content: '⌛ انتهى الوقت.', components: [] }).catch(() => {});
+        return null;
+    }
+    const yes = click.customId === 'anu_yes';
+    await click.update({ content: `${text}\n\n${yes ? '✅ نعم' : '❌ لا'}`, components: [] });
+    return yes;
+}
+
+async function introSteps(channel, guild) {
+    const on = await askYesNo(channel, `🛡️ هل تريدين تشغيل نظام الحماية لسيرفر **${guild.name}**؟`);
+    if (!on) { if (on === false) await channel.send('❎ تم الإلغاء.'); return false; }
+
+    const nuke = await askYesNo(channel,
+        '🛡️ اختاري اللي تبين تشغيله:\n**Anti-Nuke** — حماية من النيوك وتغيير الرتب والصلاحيات وكل شي.\nتبين تشغيله؟');
+    if (!nuke) { if (nuke === false) await channel.send('❎ تم الإلغاء.'); return false; }
+    return true;
 }
 
 async function runWizard(message) {
@@ -480,6 +513,7 @@ async function runWizard(message) {
         await click.update({ content: `✏️ جاري تعديل حماية **${guild.name}**...`, components: [] });
     }
 
+    if (!(await introSteps(message.channel, guild))) return;
     await stepByStep(message.channel, guild, existing);
 }
 
@@ -600,7 +634,7 @@ async function runLogsWizard(message) {
 
 async function handleMessage(message) {
     if (message.author.bot) return false;
-    const content = message.content.trim();
+    const content = normTrig(message.content);
     if (content !== TRIGGER && content !== TRIGGER_LOGS) return false;
     if (message.author.id !== OWNER_ID) return true; // الأوامر سرية، نتجاهل غير المالك بصمت
 
