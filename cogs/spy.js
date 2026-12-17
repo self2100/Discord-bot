@@ -597,7 +597,7 @@ module.exports = {
             if (replyText) {
                 await sendReply(message, replyText);
             } else if (busyError) {
-                await message.reply("الخدمة مزدحمة حالياً من طرف غوغل، جرب بعد شوي. 🙏");
+                await message.reply("لوسمحت/ي ارسل ببطىء انا ذكاء اصتناعي ضعيف قليلا. 🙏");
             } else {
                 await message.reply("صار خطأ في الاتصال بالذكاء الاصطناعي، تأكد من صحة المفتاح.");
             }
