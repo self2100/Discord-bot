@@ -600,4 +600,17 @@ process.on('unhandledRejection', error => {
     console.error('⚠️ خطأ غير معالج:', error);
 });
 
-client.login(process.env.TOKEN || process.env.DISCORD_TOKEN);
+// 🔑 تنظيف التوكن (يشيل المسافات والأسطر الزايدة وعلامات الاقتباس) والتأكد إنه صالح قبل تسجيل الدخول
+const cleanToken = t => String(t || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00A0]/g, '').trim().replace(/^["']+|["']+$/g, '').replace(/^Bot\s+/i, '').trim();
+const validToken = t => /^[\w.-]{50,}$/.test(t);
+const BOT_TOKEN = [process.env.TOKEN, process.env.DISCORD_TOKEN].map(cleanToken).find(validToken);
+
+if (!BOT_TOKEN) {
+    console.error('❌ التوكن غير صالح أو ناقص! تأكد من المتغيرين TOKEN و DISCORD_TOKEN: لازم يكون التوكن الجديد بس، بدون مسافات أو أسطر زايدة أو علامات اقتباس أو أي حروف عربية.');
+    process.exit(1);
+}
+
+client.login(BOT_TOKEN).catch(e => {
+    console.error(`❌ فشل تسجيل الدخول: ${e.message}`);
+    process.exit(1);
+});
