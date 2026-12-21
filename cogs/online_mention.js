@@ -18,6 +18,9 @@ const ROLE_TRIGGER = norm('!منشن-رتبة');  // يعطي/يسحب صلاح�
 const JOIN_TRIGGER = norm('!join');       // العضو يسجل حضوره بالرايد
 const JOINS_TRIGGER = norm('!raid_joins');// يعرض مين دخل ومين ما دخل لين الحين
 const FINISH_TRIGGER = norm('!finish');   // ينهي الرايد ويحاسب الغياب
+const EXCUSE_PREFIX = '!عذر';             // عضو يكتب عذره عن الرايد الحالي (!عذر السبب)
+const EXCUSE_CH_PREFIX = '!عذر-روم';      // تحديد روم الأعذار (للإدارة فقط)
+const WARN_CHECK_LOWER = norm('!warn_check'); // (بادئة) يعرض عدد تحذيرات عضو
 
 // ───────────────────────── التخزين (الرتب المسموح لها + عداد التحذيرات) ─────────────────────────
 
@@ -37,7 +40,7 @@ function persist() {
 }
 
 function getGuild(gid) {
-    if (!store[gid]) store[gid] = { allowedRoles: [], missedRaids: {} };
+    if (!store[gid]) store[gid] = { allowedRoles: [], missedRaids: {}, excuseChannelId: null };
     if (!store[gid].missedRaids) store[gid].missedRaids = {};
     return store[gid];
 }
@@ -141,6 +144,7 @@ async function handleMessage(message) {
             sessions.set(message.guild.id, {
                 expected: new Set(ids),
                 joined: new Set(),
+                excused: new Set(),
                 channelId: message.channelId,
                 startedBy: message.author.id,
                 startedAt: Date.now()
@@ -210,7 +214,7 @@ async function handleMessage(message) {
             return true;
         }
 
-        const missed = [...session.expected].filter(id => !session.joined.has(id));
+        const missed = [...session.expected].filter(id => !session.joined.has(id) && !session.excused.has(id));
         const g = getGuild(message.guild.id);
         const lines = [];
 
@@ -236,10 +240,93 @@ async function handleMessage(message) {
             .setTitle('🏁 انتهى الرايد')
             .setDescription(
                 `✅ دخلوا: ${session.joined.size}\n` +
-                `❌ ما دخلوا: ${missed.length}` +
-                (lines.length ? `\n\n${lines.join('\n')}` : '\n\n🎉 كل الأونلاين دخلوا الرايد!')
+                `📝 معتذرون: ${session.excused.size}\n` +
+                `❌ ما دخلوا (بدون عذر): ${missed.length}` +
+                (lines.length ? `\n\n${lines.join('\n')}` : '\n\n🎉 كل الأونلاين دخلوا الرايد أو اعتذروا!')
             );
         await message.channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+        return true;
+    }
+
+    // ───── !عذر-روم #الروم : تحديد الروم اللي توصل له أعذار الأعضاء (للإدارة فقط) ─────
+    const rawTrim = message.content.trim();
+    const rawLower = rawTrim.toLowerCase();
+
+    if (rawLower.startsWith(EXCUSE_CH_PREFIX)) {
+        if (!isManager(message.member)) {
+            await message.reply({ content: '❌ | هذا الأمر للإدارة فقط.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        const channel = message.mentions.channels.first();
+        if (!channel) {
+            await message.reply({ content: '❌ | اكتبي: `!عذر-روم #الروم`', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        const g = getGuild(message.guild.id);
+        g.excuseChannelId = channel.id;
+        persist();
+        await message.reply({ content: `✅ | أعذار الأعضاء بتوصل من الحين لروم ${channel}.\nتأكدي إن صلاحيات هذا الروم محصورة على من عندهم Manage Server بس.`, allowedMentions: { parse: [] } }).catch(() => {});
+        return true;
+    }
+
+    // ───── !عذر السبب : عضو يعتذر عن الرايد الحالي ─────
+    if (rawLower.startsWith(EXCUSE_PREFIX) && !rawLower.startsWith(EXCUSE_CH_PREFIX)) {
+        const session = sessions.get(message.guild.id);
+        if (!session) {
+            await message.reply({ content: '❌ | ما فيه رايد شغال الحين، ما تحتاجين تكتبين عذر.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        if (session.joined.has(message.author.id)) {
+            await message.reply({ content: '✅ | أنتِ مسجّلة إنك دخلتِ الرايد أصلاً، ما تحتاجين عذر.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        const reason = rawTrim.slice(EXCUSE_PREFIX.length).trim();
+        if (!reason) {
+            await message.reply({ content: '❌ | اكتبي السبب: `!عذر السبب هنا`', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+
+        session.excused.add(message.author.id);
+        await message.reply({ content: '✅ | تم تسجيل عذرك، ما راح تاخذين تحذير بهذا الرايد.', allowedMentions: { repliedUser: false } }).catch(() => {});
+
+        const g = getGuild(message.guild.id);
+        if (g.excuseChannelId) {
+            const ch = message.guild.channels.cache.get(g.excuseChannelId);
+            if (ch) {
+                const embed = new EmbedBuilder()
+                    .setColor(0xFAA61A)
+                    .setTitle('📝 عذر عن الرايد')
+                    .setDescription(`**العضو:** ${message.author}\n**السبب:** ${reason}`)
+                    .setTimestamp();
+                await ch.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+            }
+        } else {
+            await message.channel.send({
+                content: '⚠️ | ما فيه روم محدد لأعذار الرايد. خبري الإدارة يحطونه بأمر `!عذر-روم #الروم`.',
+                allowedMentions: { parse: [] }
+            }).catch(() => {});
+        }
+        return true;
+    }
+
+    // ───── !warn_check @عضو : يعرض تحذيرات الرايد المتبقية على عضو (للإدارة فقط) ─────
+    if (rawLower.startsWith(WARN_CHECK_LOWER)) {
+        if (!isManager(message.member)) {
+            await message.reply({ content: '❌ | هذا الأمر للإدارة فقط.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        const target = message.mentions.members?.first();
+        if (!target) {
+            await message.reply({ content: '❌ | اكتبي: `!warn_check @العضو`', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        const g = getGuild(message.guild.id);
+        const count = g.missedRaids[target.id] || 0;
+        const left = Math.max(0, MAX_WARNINGS - count);
+        await message.channel.send({
+            content: `📋 ${target} عنده **${count}/${MAX_WARNINGS}** تحذيرات غياب عن الرايدات.\nباقي له **${left}** قبل ما ياخذ تايم أوت يومين.`,
+            allowedMentions: { parse: [] }
+        }).catch(() => {});
         return true;
     }
 
