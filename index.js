@@ -38,6 +38,7 @@ const dashboardModule = safeRequire('./cogs/dashboard.js'); // 🌐 لوحة ا�
 const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السيرفر والألعاب الفردية
 const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
 const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
+const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 !منشن (يمنشن كل الأونلاين، بدون everyone وبدون خاص)
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -308,6 +309,15 @@ client.on('messageCreate', async message => {
         }
     } catch (e) {
         console.error("خطأ في الألعاب:", e);
+    }
+
+    // 📢 !منشن (يمنشن كل الأونلاين بالسيرفر) و !منشن-رتبة (صلاحية الاستخدام)
+    try {
+        if (onlineMentionModule && typeof onlineMentionModule.handleMessage === 'function') {
+            if (await onlineMentionModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في أمر المنشن:", e);
     }
 
     // !itzf188 **nuke**
