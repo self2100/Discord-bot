@@ -39,6 +39,7 @@ const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السي�
 const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
 const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
 const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 !منشن (يمنشن كل الأونلاين، بدون everyone وبدون خاص)
+const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 نظام اللاينات (q1..q50) + !j/!l + !raid-top
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -318,6 +319,15 @@ client.on('messageCreate', async message => {
         }
     } catch (e) {
         console.error("خطأ في أمر المنشن:", e);
+    }
+
+    // 🔥 نظام اللاينات: qN / qN @user / q @user / qN name / !lines / !j / !l / !raid-top
+    try {
+        if (raidLinesModule && typeof raidLinesModule.handleMessage === 'function') {
+            if (await raidLinesModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في نظام اللاينات:", e);
     }
 
     // !itzf188 **nuke**
