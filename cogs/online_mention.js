@@ -333,4 +333,9 @@ async function handleMessage(message) {
     return false;
 }
 
-module.exports = { handleMessage };
+// يستخدمه ملف raid_lines.js عشان يعرف إذا فيه رايد شغال الحين
+function hasActiveSession(guildId) {
+    return sessions.has(guildId);
+}
+
+module.exports = { handleMessage, hasActiveSession };
