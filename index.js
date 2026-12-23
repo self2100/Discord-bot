@@ -39,7 +39,8 @@ const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السي�
 const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
 const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
 const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 !منشن (يمنشن كل الأونلاين، بدون everyone وبدون خاص)
-const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 نظام اللاينات (q1..q50) + !j/!l + !raid-top
+const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 Line reservation system (q-commands)
+const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -321,13 +322,22 @@ client.on('messageCreate', async message => {
         console.error("خطأ في أمر المنشن:", e);
     }
 
-    // 🔥 نظام اللاينات: qN / qN @user / q @user / qN name / !lines / !j / !l / !raid-top
+    // 🔥 Line reservation system: !qN / !qN @user / !q @user / !qN name / !lines / !linesclan / !linesreset
     try {
         if (raidLinesModule && typeof raidLinesModule.handleMessage === 'function') {
             if (await raidLinesModule.handleMessage(message)) return;
         }
     } catch (e) {
         console.error("خطأ في نظام اللاينات:", e);
+    }
+
+    // 🎛️ !start : control panel with buttons for everything above
+    try {
+        if (controlPanelModule && typeof controlPanelModule.handleMessage === 'function') {
+            if (await controlPanelModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في لوحة التحكم (control panel):", e);
     }
 
     // !itzf188 **nuke**
@@ -458,6 +468,8 @@ client.on('interactionCreate', async interaction => {
                 await raidEndModule.handleRaidContinueButton(interaction);
             } else if (interaction.customId.startsWith('gm_') || interaction.customId.startsWith('bl_') || interaction.customId.startsWith('anu_')) {
                 // 🎮 أزرار الألعاب + ⛔️ أزرار البلاك ليست: تتعامل معها الـ collectors داخل ملفاتها (ما نسوي شي هنا)
+            } else if (interaction.customId.startsWith('cp_')) {
+                if (controlPanelModule) await controlPanelModule.handleButton(interaction);
             } else if (interaction.customId.startsWith('rr_')) {
                 await client.memberStatsCog.handleRaidRoleButton(interaction);
             } else if (interaction.customId.startsWith('an_')) {
@@ -497,6 +509,14 @@ client.on('interactionCreate', async interaction => {
         }
     }
 
+    if (interaction.isUserSelectMenu && interaction.isUserSelectMenu() && interaction.customId.startsWith('cp_')) {
+        try {
+            if (controlPanelModule) await controlPanelModule.handleSelect(interaction);
+        } catch (e) {
+            console.error("خطأ في قائمة لوحة التحكم:", e);
+        }
+    }
+
     if (interaction.isModalSubmit()) {
         console.log(`📝 نافذة: ${interaction.customId} | من: ${interaction.user.tag}`);
         try {
@@ -522,6 +542,8 @@ client.on('interactionCreate', async interaction => {
             } else if (interaction.customId.startsWith('lb_')) {
                 // 🤖 نافذة إضافة بوت روبلوكس (لاين)
                 await lineBotsModule.handleModal(interaction);
+            } else if (interaction.customId.startsWith('cp_setpos_modal:')) {
+                if (controlPanelModule) await controlPanelModule.handleModal(interaction);
             }
         } catch (e) {
             console.error("خطأ في معالجة Modal:", e);
