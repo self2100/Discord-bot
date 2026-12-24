@@ -1,19 +1,16 @@
 const {
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-    UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
-    ComponentType
+    UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
 
 const onlineMention = require('./online_mention.js');
-const raidLines = require('./raid_lines.js');
-
-const OWNER_ID = "1567749813993345142";
+const raidSwap = require('./raid_swap.js');
 
 // Only the owner + anyone with Manage Server/Administrator can click buttons on the panel.
 // (The panel message itself is visible to everyone in the channel — Discord can't hide a
 // normal text-command reply per-person — but clicks from anyone else are rejected privately.)
 function canUsePanel(member) {
-    return onlineMention.isManager(member); // owner / Administrator / Manage Guild
+    return onlineMention.isManager(member);
 }
 
 function panelEmbed(guild) {
@@ -26,38 +23,19 @@ function panelEmbed(guild) {
             '*Only staff (Manage Server) can use these buttons.*'
         )
         .addFields(
-            { name: '📢 Raid', value: 'Call • Status • Top • Finish', inline: true },
-            { name: '🙋 Self', value: 'Join • Leave', inline: true },
-            { name: '🔥 Lines', value: 'Set • Remove • Send • Reset', inline: true },
-            { name: '👤 On behalf of a member', value: 'Mark Joined • Mark Left', inline: true }
+            { name: '📢 Raid Call', value: 'Ping everyone online', inline: true },
+            { name: '📋 Status', value: 'Who joined / still in', inline: true },
+            { name: '🏆 Top', value: 'Longest in the raid', inline: true },
+            { name: '🔄 Swap', value: 'Log a swap with a reason', inline: true }
         );
 }
 
-function panelRows() {
-    const row1 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('cp_raidcall').setLabel('Raid Call').setEmoji('📢').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId('cp_join').setLabel('Join').setEmoji('✅').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('cp_leave').setLabel('Leave').setEmoji('🚪').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('cp_status').setLabel('Status').setEmoji('📋').setStyle(ButtonStyle.Primary)
-    );
-    const row2 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('cp_finish').setLabel('Finish').setEmoji('🏁').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId('cp_top').setLabel('Top').setEmoji('🏆').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('cp_sendlines').setLabel('Send Lines').setEmoji('📜').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('cp_resetlines').setLabel('Reset Lines').setEmoji('🧹').setStyle(ButtonStyle.Secondary)
-    );
-    const row3 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('cp_setpos').setLabel('Set Position').setEmoji('📝').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('cp_removepos').setLabel('Remove Position').setEmoji('❌').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('cp_markjoin').setLabel('Mark Joined').setEmoji('📥').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('cp_markleave').setLabel('Mark Left').setEmoji('📤').setStyle(ButtonStyle.Secondary)
-    );
-    return [row1, row2, row3];
-}
-
-function userSelectRow(customId, placeholder) {
+function panelRow() {
     return new ActionRowBuilder().addComponents(
-        new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder).setMinValues(1).setMaxValues(1)
+        new ButtonBuilder().setCustomId('cp_raidcall').setLabel('Raid Call').setEmoji('📢').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId('cp_status').setLabel('Status').setEmoji('📋').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('cp_top').setLabel('Top').setEmoji('🏆').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('cp_swap').setLabel('Swap').setEmoji('🔄').setStyle(ButtonStyle.Secondary)
     );
 }
 
@@ -72,7 +50,7 @@ async function handleMessage(message) {
         return true;
     }
 
-    await message.channel.send({ embeds: [panelEmbed(message.guild)], components: panelRows() }).catch(() => {});
+    await message.channel.send({ embeds: [panelEmbed(message.guild)], components: [panelRow()] }).catch(() => {});
     return true;
 }
 
@@ -97,24 +75,6 @@ async function handleButton(interaction) {
             return true;
         }
 
-        if (id === 'cp_join') {
-            const r = onlineMention.doJoin(guild.id, interaction.user.id);
-            const text = !r.ok
-                ? (r.error === 'no-session' ? '❌ | No raid is active right now.' : '✅ | Already clocked in.')
-                : '🟢 | Joined! Timer started.';
-            await interaction.reply({ content: text, ephemeral: true }).catch(() => {});
-            return true;
-        }
-
-        if (id === 'cp_leave') {
-            const r = onlineMention.doLeave(guild.id, interaction.user.id);
-            const text = !r.ok
-                ? (r.error === 'no-session' ? '❌ | No raid is active right now.' : '❌ | You haven\'t joined yet.')
-                : `🔴 | Left. This stint: **${onlineMention.fmtDuration(r.elapsed)}** — total: **${onlineMention.fmtDuration(r.total)}**`;
-            await interaction.reply({ content: text, ephemeral: true }).catch(() => {});
-            return true;
-        }
-
         if (id === 'cp_status') {
             const embed = onlineMention.buildStatusEmbed(guild);
             if (!embed) { await interaction.reply({ content: '❌ | No raid is active right now.', ephemeral: true }).catch(() => {}); return true; }
@@ -129,42 +89,14 @@ async function handleButton(interaction) {
             return true;
         }
 
-        if (id === 'cp_finish') {
-            const result = await onlineMention.doFinish(guild);
-            if (!result) { await interaction.reply({ content: '❌ | No raid is active right now.', ephemeral: true }).catch(() => {}); return true; }
-            await interaction.reply({ embeds: [result.embed], allowedMentions: { parse: [] } }).catch(() => {});
-            if (result.topEmbed) await interaction.followUp({ embeds: [result.topEmbed], allowedMentions: { parse: [] } }).catch(() => {});
-            return true;
-        }
-
-        if (id === 'cp_sendlines') {
-            const r = await raidLines.sendLinesMessage(guild, interaction.channel, interaction.member);
-            await interaction.reply({ content: r.ok ? '✅ | Lines message sent.' : '❌ | Could not send it.', ephemeral: true }).catch(() => {});
-            return true;
-        }
-
-        if (id === 'cp_resetlines') {
-            const r = raidLines.resetLines(guild, interaction.member);
-            await raidLines.refreshLinesMessage(guild);
-            await interaction.reply({ content: r.ok ? '✅ | All lines cleared.' : '❌ | Could not reset.', ephemeral: true }).catch(() => {});
-            return true;
-        }
-
-        // these need to pick a member first
-        if (id === 'cp_setpos') {
-            await interaction.reply({ content: 'Select the member to place:', components: [userSelectRow('cp_setpos_user', 'Choose a member')], ephemeral: true }).catch(() => {});
-            return true;
-        }
-        if (id === 'cp_removepos') {
-            await interaction.reply({ content: 'Select the member to remove:', components: [userSelectRow('cp_removepos_user', 'Choose a member')], ephemeral: true }).catch(() => {});
-            return true;
-        }
-        if (id === 'cp_markjoin') {
-            await interaction.reply({ content: 'Select the member to mark as joined:', components: [userSelectRow('cp_markjoin_user', 'Choose a member')], ephemeral: true }).catch(() => {});
-            return true;
-        }
-        if (id === 'cp_markleave') {
-            await interaction.reply({ content: 'Select the member to mark as left:', components: [userSelectRow('cp_markleave_user', 'Choose a member')], ephemeral: true }).catch(() => {});
+        if (id === 'cp_swap') {
+            await interaction.reply({
+                content: 'Who is this a swap with?',
+                components: [new ActionRowBuilder().addComponents(
+                    new UserSelectMenuBuilder().setCustomId('cp_swap_user').setPlaceholder('Choose a member').setMinValues(1).setMaxValues(1)
+                )],
+                ephemeral: true
+            }).catch(() => {});
             return true;
         }
     } catch (e) {
@@ -178,7 +110,7 @@ async function handleButton(interaction) {
     return true;
 }
 
-// ───────────────────────── user-select menus ─────────────────────────
+// ───────────────────────── user-select menu (swap target) ─────────────────────────
 
 async function handleSelect(interaction) {
     if (!interaction.customId.startsWith('cp_')) return false;
@@ -188,57 +120,21 @@ async function handleSelect(interaction) {
         return true;
     }
 
-    const guild = interaction.guild;
-    const id = interaction.customId;
-    const targetId = interaction.values[0];
-    const target = await guild.members.fetch(targetId).catch(() => null);
-    if (!target) { await interaction.update({ content: '❌ | Member not found.', components: [] }).catch(() => {}); return true; }
-
-    try {
-        if (id === 'cp_setpos_user') {
-            const modal = new ModalBuilder().setCustomId(`cp_setpos_modal:${target.id}`).setTitle(`Set line for ${target.user.username}`);
-            const input = new TextInputBuilder().setCustomId('line').setLabel('Line number').setStyle(TextInputStyle.Short).setRequired(true).setPlaceholder('e.g. 4');
-            modal.addComponents(new ActionRowBuilder().addComponents(input));
-            await interaction.showModal(modal);
-            return true;
-        }
-
-        if (id === 'cp_removepos_user') {
-            const r = raidLines.removeLine(guild, interaction.member, target);
-            await raidLines.refreshLinesMessage(guild);
-            const text = r.ok ? `✅ | Removed ${target} from line Q${raidLines.pad2(r.line)}.` : '❌ | That member doesn\'t hold a line.';
-            await interaction.update({ content: text, components: [], allowedMentions: { parse: [] } }).catch(() => {});
-            return true;
-        }
-
-        if (id === 'cp_markjoin_user') {
-            const r = onlineMention.doJoin(guild.id, target.id);
-            const text = !r.ok
-                ? (r.error === 'no-session' ? '❌ | No raid is active right now.' : `✅ | ${target} is already clocked in.`)
-                : `🟢 | Marked ${target} as joined.`;
-            await interaction.update({ content: text, components: [], allowedMentions: { parse: [] } }).catch(() => {});
-            return true;
-        }
-
-        if (id === 'cp_markleave_user') {
-            const r = onlineMention.doLeave(guild.id, target.id);
-            const text = !r.ok
-                ? (r.error === 'no-session' ? '❌ | No raid is active right now.' : `❌ | ${target} hasn't joined yet.`)
-                : `🔴 | Marked ${target} as left. Stint: **${onlineMention.fmtDuration(r.elapsed)}** — total: **${onlineMention.fmtDuration(r.total)}**`;
-            await interaction.update({ content: text, components: [], allowedMentions: { parse: [] } }).catch(() => {});
-            return true;
-        }
-    } catch (e) {
-        console.error('Control panel select error:', e);
-        try { await interaction.update({ content: '❌ | Something went wrong.', components: [] }); } catch (_) {}
+    if (interaction.customId === 'cp_swap_user') {
+        const targetId = interaction.values[0];
+        const modal = new ModalBuilder().setCustomId(`cp_swap_modal:${targetId}`).setTitle('Swap reason');
+        const input = new TextInputBuilder().setCustomId('reason').setLabel('Reason for the swap').setStyle(TextInputStyle.Paragraph).setRequired(true);
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        await interaction.showModal(modal);
+        return true;
     }
     return true;
 }
 
-// ───────────────────────── modal (set position: needs a line number) ─────────────────────────
+// ───────────────────────── modal (swap reason) ─────────────────────────
 
 async function handleModal(interaction) {
-    if (!interaction.customId.startsWith('cp_setpos_modal:')) return false;
+    if (!interaction.customId.startsWith('cp_swap_modal:')) return false;
 
     if (!canUsePanel(interaction.member)) {
         await interaction.reply({ content: '❌ | Staff only.', ephemeral: true }).catch(() => {});
@@ -246,30 +142,15 @@ async function handleModal(interaction) {
     }
 
     const targetId = interaction.customId.split(':')[1];
-    const guild = interaction.guild;
-    const target = await guild.members.fetch(targetId).catch(() => null);
-    if (!target) { await interaction.reply({ content: '❌ | Member not found.', ephemeral: true }).catch(() => {}); return true; }
+    const reason = interaction.fields.getTextInputValue('reason').trim();
 
-    const raw = interaction.fields.getTextInputValue('line').trim();
-    const num = parseInt(raw, 10);
-    if (!Number.isInteger(num)) {
-        await interaction.reply({ content: '❌ | That\'s not a valid line number.', ephemeral: true }).catch(() => {});
-        return true;
-    }
-
-    const r = raidLines.setLineForUser(guild, interaction.member, num, target);
-    await raidLines.refreshLinesMessage(guild);
-
-    const text = {
-        'bad-number': '❌ | Invalid line number.',
-        'no-permission': '❌ | You can only set your own line.',
-        'cooldown': '⏳ | Wait a moment before reserving again.',
-        'taken': `❌ | Line Q${raidLines.pad2(num)} is already taken.`,
-        'taken-name': `❌ | Line Q${raidLines.pad2(num)} is reserved as: ${r.name}.`,
-        'same-line': `✅ | Already on line Q${raidLines.pad2(num)}.`
-    }[r.error] || (r.ok ? `✅ | ${target} is now on line Q${raidLines.pad2(num)}${r.oldLine ? ` (auto-removed from Q${raidLines.pad2(r.oldLine)})` : ''}.` : '❌ | Could not set the line.');
-
-    await interaction.reply({ content: text, allowedMentions: { parse: [] } }).catch(() => {});
+    const posted = await raidSwap.announceSwap(interaction.guild, interaction.user.id, targetId, reason);
+    await interaction.reply({
+        content: posted
+            ? '✅ | Swap recorded and announced.'
+            : '✅ | Swap recorded. (No announcement channel set — use `!ch #channel`)',
+        allowedMentions: { parse: [] }
+    }).catch(() => {});
     return true;
 }
 
