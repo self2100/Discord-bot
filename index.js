@@ -38,8 +38,8 @@ const dashboardModule = safeRequire('./cogs/dashboard.js'); // 🌐 لوحة ا�
 const gamesModule = safeRequire('./cogs/games.js'); // 🎮 ألعاب السيرفر والألعاب الفردية
 const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلاك ليست (حظر شخص من استخدام البوت نهائياً)
 const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
-const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 !منشن (يمنشن كل الأونلاين، بدون everyone وبدون خاص)
-const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 Line reservation system (q-commands)
+const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 Raid call / join / leave / status / top
+const raidSwapModule = safeRequire('./cogs/raid_swap.js'); // 🔄 !ch #channel + !swap @member
 const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
 
 const OWNER_ID = "1567749813993345142";
@@ -313,7 +313,7 @@ client.on('messageCreate', async message => {
         console.error("خطأ في الألعاب:", e);
     }
 
-    // 📢 !منشن (يمنشن كل الأونلاين بالسيرفر) و !منشن-رتبة (صلاحية الاستخدام)
+    // 📢 Raid tools: !raidcall/!rc, !join/!j, !leave/!l, !raidstatus/!rs, !raidtop/!rt, !finish/!f
     try {
         if (onlineMentionModule && typeof onlineMentionModule.handleMessage === 'function') {
             if (await onlineMentionModule.handleMessage(message)) return;
@@ -322,13 +322,13 @@ client.on('messageCreate', async message => {
         console.error("خطأ في أمر المنشن:", e);
     }
 
-    // 🔥 Line reservation system: !qN / !qN @user / !q @user / !qN name / !lines / !linesclan / !linesreset
+    // 🔄 Raid swap: !ch #channel + !swap @member
     try {
-        if (raidLinesModule && typeof raidLinesModule.handleMessage === 'function') {
-            if (await raidLinesModule.handleMessage(message)) return;
+        if (raidSwapModule && typeof raidSwapModule.handleMessage === 'function') {
+            if (await raidSwapModule.handleMessage(message)) return;
         }
     } catch (e) {
-        console.error("خطأ في نظام اللاينات:", e);
+        console.error("خطأ في أمر السواب:", e);
     }
 
     // 🎛️ !start : control panel with buttons for everything above
@@ -542,7 +542,7 @@ client.on('interactionCreate', async interaction => {
             } else if (interaction.customId.startsWith('lb_')) {
                 // 🤖 نافذة إضافة بوت روبلوكس (لاين)
                 await lineBotsModule.handleModal(interaction);
-            } else if (interaction.customId.startsWith('cp_setpos_modal:')) {
+            } else if (interaction.customId.startsWith('cp_')) {
                 if (controlPanelModule) await controlPanelModule.handleModal(interaction);
             }
         } catch (e) {
