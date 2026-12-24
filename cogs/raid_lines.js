@@ -219,7 +219,7 @@ async function handleMessage(message) {
     }
 
     // ───── !q @member : remove a member from whatever line they hold ─────
-    m = rawTrim.match(/^!q\s+<@!?(\d+)>$/i);
+    m = rawTrim.match(/^!?q\s+<@!?(\d+)>$/i);
     if (m) {
         const targetId = m[1];
         const target = await guild.members.fetch(targetId).catch(() => null);
@@ -237,7 +237,7 @@ async function handleMessage(message) {
     }
 
     // ───── !qN @member : set a specific member's line (self = free, others = staff) ─────
-    m = rawTrim.match(/^!q(\d{1,3})\s+<@!?(\d+)>$/i);
+    m = rawTrim.match(/^!?q\s*(\d{1,3})\s+<@!?(\d+)>$/i);
     if (m) {
         const num = parseInt(m[1], 10);
         const targetId = m[2];
@@ -264,7 +264,7 @@ async function handleMessage(message) {
     }
 
     // ───── !qN name : set a plain-text name on a line (staff only) ─────
-    m = rawTrim.match(/^!q(\d{1,3})\s+(.+)$/i);
+    m = rawTrim.match(/^!?q\s*(\d{1,3})\s+(.+)$/i);
     if (m) {
         const num = parseInt(m[1], 10);
         const name = m[2].trim();
@@ -280,7 +280,7 @@ async function handleMessage(message) {
     }
 
     // ───── !qN : self-reserve a line ─────
-    m = rawTrim.match(/^!q(\d{1,3})$/i);
+    m = rawTrim.match(/^!?q\s*(\d{1,3})$/i);
     if (m) {
         const num = parseInt(m[1], 10);
         const r = reserveLine(guild, message.member, num);
