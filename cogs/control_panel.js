@@ -26,17 +26,26 @@ function panelEmbed(guild) {
             { name: '📢 Raid Call', value: 'Ping everyone online', inline: true },
             { name: '📋 Status', value: 'Who joined / still in', inline: true },
             { name: '🏆 Top', value: 'Longest in the raid', inline: true },
-            { name: '🔄 Swap', value: 'Log a swap with a reason', inline: true }
+            { name: '🔄 Swap', value: 'Log a swap with a reason', inline: true },
+            { name: '🔄 Swaps List', value: 'Everyone who swapped + reason', inline: true },
+            { name: '🚪 Left List', value: 'Who left, how long, and why', inline: true },
+            { name: '👥 Joined List', value: 'Everyone who joined + time', inline: true }
         );
 }
 
-function panelRow() {
-    return new ActionRowBuilder().addComponents(
+function panelRows() {
+    const row1 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('cp_raidcall').setLabel('Raid Call').setEmoji('📢').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId('cp_status').setLabel('Status').setEmoji('📋').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('cp_top').setLabel('Top').setEmoji('🏆').setStyle(ButtonStyle.Success),
         new ButtonBuilder().setCustomId('cp_swap').setLabel('Swap').setEmoji('🔄').setStyle(ButtonStyle.Secondary)
     );
+    const row2 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('cp_swapslist').setLabel('Swaps List').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('cp_leftlist').setLabel('Left List').setEmoji('🚪').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('cp_joinedlist').setLabel('Joined List').setEmoji('👥').setStyle(ButtonStyle.Secondary)
+    );
+    return [row1, row2];
 }
 
 // ───────────────────────── !start ─────────────────────────
@@ -50,7 +59,7 @@ async function handleMessage(message) {
         return true;
     }
 
-    await message.channel.send({ embeds: [panelEmbed(message.guild)], components: [panelRow()] }).catch(() => {});
+    await message.channel.send({ embeds: [panelEmbed(message.guild)], components: panelRows() }).catch(() => {});
     return true;
 }
 
@@ -85,6 +94,27 @@ async function handleButton(interaction) {
         if (id === 'cp_top') {
             const embed = onlineMention.buildTopEmbed(guild);
             if (!embed) { await interaction.reply({ content: '❌ | No duration data yet.', ephemeral: true }).catch(() => {}); return true; }
+            await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+            return true;
+        }
+
+        if (id === 'cp_swapslist') {
+            const embed = onlineMention.buildSwapsEmbed(guild);
+            if (!embed) { await interaction.reply({ content: '❌ | No swaps recorded yet.', ephemeral: true }).catch(() => {}); return true; }
+            await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+            return true;
+        }
+
+        if (id === 'cp_leftlist') {
+            const embed = onlineMention.buildLeftEmbed(guild);
+            if (!embed) { await interaction.reply({ content: '❌ | Nobody has left yet.', ephemeral: true }).catch(() => {}); return true; }
+            await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+            return true;
+        }
+
+        if (id === 'cp_joinedlist') {
+            const embed = onlineMention.buildJoinedEmbed(guild);
+            if (!embed) { await interaction.reply({ content: '❌ | Nobody has joined yet.', ephemeral: true }).catch(() => {}); return true; }
             await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
             return true;
         }
