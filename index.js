@@ -40,6 +40,7 @@ const blacklistModule = safeRequire('./cogs/blacklist.js'); // ⛔️ البلا
 const antinukeModule = safeRequire('./cogs/antinuke.js'); // 🛡️ نظام الحماية (Anti-Nuke) - !حماية
 const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 Raid call / join / leave / status / top
 const raidSwapModule = safeRequire('./cogs/raid_swap.js'); // 🔄 !ch #channel + !swap @member
+const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 Line reservation: !lines / !qN / !qN @user / !q @user
 const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
 
 const OWNER_ID = "1567749813993345142";
@@ -329,6 +330,15 @@ client.on('messageCreate', async message => {
         }
     } catch (e) {
         console.error("خطأ في أمر السواب:", e);
+    }
+
+    // 🔥 Line reservation system: !lines / !qN / !qN @user / !q @user / !qN name
+    try {
+        if (raidLinesModule && typeof raidLinesModule.handleMessage === 'function') {
+            if (await raidLinesModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في نظام اللاينات:", e);
     }
 
     // 🎛️ !start : control panel with buttons for everything above
