@@ -3,6 +3,7 @@ const { PermissionFlagsBits, EmbedBuilder } = require('discord.js');
 const OWNER_ID = "1567749813993345142";
 const COOLDOWN_MS = 30 * 1000;   // cooldown for !raidcall per guild
 const CHUNK_SIZE = 40;           // max mentions per message
+const LEAVE_REASON_WAIT_MS = 60 * 1000; // how long we wait for a leave reason before giving up
 
 // ───────────────────────── permissions ─────────────────────────
 
@@ -15,7 +16,13 @@ function isManager(member) {
 const cooldowns = new Map(); // guildId -> last !raidcall timestamp
 
 // ───────────────────────── raid sessions (in-memory) ─────────────────────────
-// guildId -> { expected: Set, joined: Set, durations: Map(userId -> {startedAt, totalMs}), swaps: [], channelId, startedAt }
+// guildId -> {
+//   expected: Set, joined: Set,
+//   durations: Map(userId -> {startedAt, totalMs}),
+//   swaps: [{by, target, reason, at}],
+//   leaves: [{userId, elapsed, reason, at}],
+//   channelId, startedAt
+// }
 const sessions = new Map();
 
 function hasActiveSession(guildId) {
@@ -57,6 +64,7 @@ async function doRaidCall(guild, channel) {
             joined: new Set(),
             durations: new Map(),
             swaps: [],
+            leaves: [],
             channelId: channel.id,
             startedAt: Date.now()
         });
@@ -87,6 +95,7 @@ function doJoin(guildId, userId) {
     return { ok: true };
 }
 
+// stops the timer and logs a leave entry (reason attached later via setLeaveReason, may stay null)
 function doLeave(guildId, userId) {
     const session = sessions.get(guildId);
     if (!session) return { ok: false, error: 'no-session' };
@@ -97,7 +106,17 @@ function doLeave(guildId, userId) {
     const elapsed = Date.now() - d.startedAt;
     d.totalMs += elapsed;
     d.startedAt = null;
-    return { ok: true, elapsed, total: d.totalMs };
+
+    const entry = { userId, elapsed, reason: null, at: Date.now() };
+    session.leaves.push(entry);
+
+    return { ok: true, elapsed, total: d.totalMs, entry };
+}
+
+function setLeaveReason(guildId, entry, reason) {
+    if (!entry) return false;
+    entry.reason = reason;
+    return true;
 }
 
 // records a swap into the active session's list (if one exists); returns true if it was stored
@@ -159,14 +178,55 @@ function buildTopEmbed(guild) {
     return new EmbedBuilder().setColor(0x57F287).setTitle('🏆 Longest in the raid').setDescription(lines.join('\n'));
 }
 
+// dedicated view: everyone who did a swap, with whom, and the reason
+function buildSwapsEmbed(guild) {
+    const session = sessions.get(guild.id);
+    if (!session || session.swaps.length === 0) return null;
+
+    const lines = session.swaps.map((s, idx) => `**${idx + 1}.** <@${s.by}> ↔ <@${s.target}> — ${s.reason}`);
+    return new EmbedBuilder().setColor(0xFAA61A).setTitle(`🔄 Swaps (${session.swaps.length})`).setDescription(lines.join('\n'));
+}
+
+// dedicated view: everyone who left, how long they were in before leaving, and their reason
+function buildLeftEmbed(guild) {
+    const session = sessions.get(guild.id);
+    if (!session || session.leaves.length === 0) return null;
+
+    const lines = session.leaves.map((l, idx) =>
+        `**${idx + 1}.** <@${l.userId}> — in for **${fmtDuration(l.elapsed)}** — ${l.reason ? `reason: ${l.reason}` : '*no reason given*'}`
+    );
+    return new EmbedBuilder().setColor(0xED4245).setTitle(`🚪 Left the raid (${session.leaves.length})`).setDescription(lines.join('\n'));
+}
+
+// dedicated view: everyone who joined, total time accumulated (whether still in or already done)
+function buildJoinedEmbed(guild) {
+    const session = sessions.get(guild.id);
+    if (!session || session.durations.size === 0) return null;
+
+    const now = Date.now();
+    const rows = [...session.durations.entries()].map(([id, d]) => {
+        const live = d.startedAt !== null;
+        const total = d.totalMs + (live ? now - d.startedAt : 0);
+        return { id, total, live };
+    });
+
+    const lines = rows.map(r => `<@${r.id}> — **${fmtDuration(r.total)}**${r.live ? ' 🟢 still in' : ' ✅ done'}`);
+    return new EmbedBuilder().setColor(0x5865F2).setTitle(`👥 Everyone who joined (${rows.length})`).setDescription(lines.join('\n'));
+}
+
 function doFinish(guild) {
     const session = sessions.get(guild.id);
     if (!session) return null;
 
     // auto-close anyone still clocked in
     const now = Date.now();
-    for (const d of session.durations.values()) {
-        if (d.startedAt !== null) { d.totalMs += now - d.startedAt; d.startedAt = null; }
+    for (const [userId, d] of session.durations.entries()) {
+        if (d.startedAt !== null) {
+            const elapsed = now - d.startedAt;
+            d.totalMs += elapsed;
+            d.startedAt = null;
+            session.leaves.push({ userId, elapsed, reason: 'raid finished', at: now });
+        }
     }
 
     const topEmbed = buildTopEmbed(guild);
@@ -226,15 +286,44 @@ async function handleMessage(message) {
         return true;
     }
 
-    // ───── !leave (alias !l) : stop personal timer ─────
+    // ───── !leave (alias !l) : stop personal timer, then ask for a reason (optional) ─────
     if (cmd === '!leave' || cmd === '!l') {
+        const inlineReason = message.content.trim().replace(/^!(?:leave|l)\b\s*/i, '').trim();
         const r = doLeave(guild.id, message.author.id);
+
         if (!r.ok && r.error === 'no-session') {
             await message.reply({ content: '❌ | No raid is active right now.', allowedMentions: { repliedUser: false } }).catch(() => {});
-        } else if (!r.ok && r.error === 'not-in') {
+            return true;
+        }
+        if (!r.ok && r.error === 'not-in') {
             await message.reply({ content: '❌ | You haven\'t joined yet — type `!join` first.', allowedMentions: { repliedUser: false } }).catch(() => {});
-        } else {
-            await message.reply({ content: `🔴 | Left. This stint: **${fmtDuration(r.elapsed)}** — total this raid: **${fmtDuration(r.total)}**`, allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+
+        if (inlineReason) {
+            setLeaveReason(guild.id, r.entry, inlineReason);
+            await message.reply({
+                content: `🔴 | Left. This stint: **${fmtDuration(r.elapsed)}** — total: **${fmtDuration(r.total)}**\n📝 Reason: ${inlineReason}`,
+                allowedMentions: { repliedUser: false }
+            }).catch(() => {});
+            return true;
+        }
+
+        await message.reply({
+            content: `🔴 | Left. This stint: **${fmtDuration(r.elapsed)}** — total: **${fmtDuration(r.total)}**\n📝 Why did you leave? (optional — reply within 60s, or skip it)`,
+            allowedMentions: { repliedUser: false }
+        }).catch(() => {});
+
+        try {
+            const collected = await message.channel.awaitMessages({
+                filter: m => m.author.id === message.author.id,
+                max: 1, time: LEAVE_REASON_WAIT_MS, errors: ['time']
+            });
+            const reason = collected.first().content.trim();
+            setLeaveReason(guild.id, r.entry, reason);
+            await message.channel.send(`📝 | Reason recorded: ${reason}`).catch(() => {});
+        } catch (e) {
+            // no answer in time — that's fine, just leave it without a reason
         }
         return true;
     }
@@ -278,9 +367,13 @@ module.exports = {
     doRaidCall,
     doJoin,
     doLeave,
+    setLeaveReason,
     recordSwap,
     buildStatusEmbed,
     buildTopEmbed,
+    buildSwapsEmbed,
+    buildLeftEmbed,
+    buildJoinedEmbed,
     doFinish,
     fmtDuration
 };
