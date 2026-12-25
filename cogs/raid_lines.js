@@ -184,6 +184,18 @@ async function sendLinesMessage(guild, channel, requesterMember) {
     return { ok: true };
 }
 
+// q-commands auto-clean themselves: both the user's message and the bot's reply
+// vanish after 3 seconds, so the chat doesn't fill up with line-reservation spam.
+const Q_AUTO_DELETE_MS = 3000;
+async function qReply(message, options) {
+    const sent = await message.reply(options).catch(() => null);
+    setTimeout(() => {
+        if (sent) sent.delete().catch(() => {});
+        message.delete().catch(() => {});
+    }, Q_AUTO_DELETE_MS);
+    return sent;
+}
+
 // ───────────────────────── text command handler ─────────────────────────
 
 async function handleMessage(message) {
@@ -223,16 +235,16 @@ async function handleMessage(message) {
     if (m) {
         const targetId = m[1];
         const target = await guild.members.fetch(targetId).catch(() => null);
-        if (!target) { await message.reply({ content: '❌ | Member not found.', allowedMentions: { repliedUser: false } }).catch(() => {}); return true; }
+        if (!target) { await qReply(message, { content: '❌ | Member not found.', allowedMentions: { repliedUser: false } }); return true; }
 
         const r = removeLine(guild, message.member, target);
         if (!r.ok) {
             const msg = r.error === 'no-permission' ? '❌ | You can only remove yourself, unless you\'re staff.' : '❌ | That member doesn\'t hold a line.';
-            await message.reply({ content: msg, allowedMentions: { repliedUser: false } }).catch(() => {});
+            await qReply(message, { content: msg, allowedMentions: { repliedUser: false } });
             return true;
         }
         await refreshLinesMessage(guild);
-        await message.reply({ content: `✅ | Removed <@${targetId}> from line Q${pad2(r.line)}.`, allowedMentions: { parse: [] } }).catch(() => {});
+        await qReply(message, { content: `✅ | Removed <@${targetId}> from line Q${pad2(r.line)}.`, allowedMentions: { parse: [] } });
         return true;
     }
 
@@ -242,7 +254,7 @@ async function handleMessage(message) {
         const num = parseInt(m[1], 10);
         const targetId = m[2];
         const target = await guild.members.fetch(targetId).catch(() => null);
-        if (!target) { await message.reply({ content: '❌ | Member not found.', allowedMentions: { repliedUser: false } }).catch(() => {}); return true; }
+        if (!target) { await qReply(message, { content: '❌ | Member not found.', allowedMentions: { repliedUser: false } }); return true; }
 
         const r = setLineForUser(guild, message.member, num, target);
         if (!r.ok) {
@@ -254,12 +266,12 @@ async function handleMessage(message) {
                 'taken-name': `❌ | Line Q${pad2(num)} is reserved by staff as: ${r.name}.`,
                 'same-line': `✅ | Already on line Q${pad2(num)}.`
             }[r.error] || '❌ | Could not set the line.';
-            await message.reply({ content: msg, allowedMentions: { repliedUser: false } }).catch(() => {});
+            await qReply(message, { content: msg, allowedMentions: { repliedUser: false } });
             return true;
         }
         await refreshLinesMessage(guild);
         const note = r.oldLine ? ` (auto-removed from Q${pad2(r.oldLine)})` : '';
-        await message.reply({ content: `✅ | <@${targetId}> is now on line Q${pad2(num)}${note}.`, allowedMentions: { parse: [] } }).catch(() => {});
+        await qReply(message, { content: `✅ | <@${targetId}> is now on line Q${pad2(num)}${note}.`, allowedMentions: { parse: [] } });
         return true;
     }
 
@@ -271,11 +283,11 @@ async function handleMessage(message) {
         const r = setLineName(guild, message.member, num, name);
         if (!r.ok) {
             const msg = r.error === 'bad-number' ? `❌ | Line number must be between 1 and ${getGuild(guild.id).maxLines}.` : '❌ | Staff only.';
-            await message.reply({ content: msg, allowedMentions: { repliedUser: false } }).catch(() => {});
+            await qReply(message, { content: msg, allowedMentions: { repliedUser: false } });
             return true;
         }
         await refreshLinesMessage(guild);
-        await message.reply({ content: `✅ | Line Q${pad2(num)} set to: **${name.slice(0, 100)}**`, allowedMentions: { repliedUser: false } }).catch(() => {});
+        await qReply(message, { content: `✅ | Line Q${pad2(num)} set to: **${name.slice(0, 100)}**`, allowedMentions: { repliedUser: false } });
         return true;
     }
 
@@ -292,12 +304,12 @@ async function handleMessage(message) {
                 'taken-name': `❌ | Line Q${pad2(num)} is reserved by staff as: ${r.name}.`,
                 'same-line': `✅ | You're already on line Q${pad2(num)}.`
             }[r.error] || '❌ | Could not reserve that line.';
-            await message.reply({ content: msg, allowedMentions: { repliedUser: false } }).catch(() => {});
+            await qReply(message, { content: msg, allowedMentions: { repliedUser: false } });
             return true;
         }
         await refreshLinesMessage(guild);
         const note = r.oldLine ? ` (auto-removed from Q${pad2(r.oldLine)})` : '';
-        await message.reply({ content: `✅ | You're now on line Q${pad2(num)}${note}.`, allowedMentions: { repliedUser: false } }).catch(() => {});
+        await qReply(message, { content: `✅ | You're now on line Q${pad2(num)}${note}.`, allowedMentions: { repliedUser: false } });
         return true;
     }
 
