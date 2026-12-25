@@ -25,9 +25,10 @@ function persist() {
 }
 
 function getGuild(gid) {
-    if (!store[gid]) store[gid] = { clanName: 'Clan', maxLines: DEFAULT_MAX_LINES, lines: {}, channelId: null, messageId: null };
+    if (!store[gid]) store[gid] = { clanName: 'Clan', maxLines: DEFAULT_MAX_LINES, lines: {}, channelId: null, messageId: null, isOpen: false };
     if (!store[gid].lines) store[gid].lines = {};
     if (!store[gid].maxLines) store[gid].maxLines = DEFAULT_MAX_LINES;
+    if (typeof store[gid].isOpen !== 'boolean') store[gid].isOpen = false;
     return store[gid];
 }
 
@@ -204,10 +205,28 @@ async function handleMessage(message) {
     const rawTrim = message.content.trim();
     const lower = rawTrim.toLowerCase();
 
-    // ───── !lines : send/refresh the lines embed (staff only) ─────
-    if (/^!lines$/i.test(lower)) {
+    // ───── !lines / !sl : open the lines + send/refresh the embed (staff only) ─────
+    if (/^!(?:lines|sl)$/i.test(lower)) {
+        if (!isManager(message.member)) {
+            await message.reply({ content: '❌ | Staff only.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        getGuild(guild.id).isOpen = true;
+        persist();
         const r = await sendLinesMessage(guild, message.channel, message.member);
-        if (!r.ok) await message.reply({ content: '❌ | Staff only.', allowedMentions: { repliedUser: false } }).catch(() => {});
+        if (!r.ok) await message.reply({ content: '❌ | Could not send the lines message.', allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+    }
+
+    // ───── !el : close the lines (staff only) ─────
+    if (/^!el$/i.test(lower)) {
+        if (!isManager(message.member)) {
+            await message.reply({ content: '❌ | Staff only.', allowedMentions: { repliedUser: false } }).catch(() => {});
+            return true;
+        }
+        getGuild(guild.id).isOpen = false;
+        persist();
+        await message.reply({ content: '✅ | Lines are now closed — nobody can reserve a line until `!lines` or `!sl` is used again.', allowedMentions: { repliedUser: false } }).catch(() => {});
         return true;
     }
 
@@ -227,6 +246,13 @@ async function handleMessage(message) {
         if (!r.ok) { await message.reply({ content: '❌ | Staff only.', allowedMentions: { repliedUser: false } }).catch(() => {}); return true; }
         await refreshLinesMessage(guild);
         await message.reply({ content: '✅ | All lines cleared.', allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+    }
+
+    // ───── lines closed: block all q-commands until !lines / !sl reopens them ─────
+    const isQCommand = /^!?q(\s|\d|$)/i.test(rawTrim);
+    if (isQCommand && !getGuild(guild.id).isOpen) {
+        await qReply(message, { content: '❌ | No lines are open right now.', allowedMentions: { repliedUser: false } });
         return true;
     }
 
