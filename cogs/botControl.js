@@ -1,6 +1,6 @@
 const {
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-    StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
+    StringSelectMenuBuilder
 } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
@@ -93,8 +93,8 @@ function buildGuildView(client, guildId, notice = "") {
             `**ID:** \`${guild.id}\`\n` +
             `**الأعضاء | Members:** \`${guild.memberCount}\`\n\n` +
             (disabled
-                ? "تريد ترجّع خدمة البوت لهذا السيرفر؟\nاضغط **تفعيل** ثم اكتب اسم السيرفر للتأكيد."
-                : "تريد توقف خدمة البوت بهذا السيرفر؟\nاضغط **إيقاف** ثم اكتب اسم السيرفر للتأكيد.")
+                ? "تريد ترجّع خدمة البوت لهذا السيرفر؟\nاضغط **تفعيل**."
+                : "تريد توقف خدمة البوت بهذا السيرفر؟\nاضغط **إيقاف**.")
         );
 
     const toggleBtn = disabled
@@ -104,6 +104,34 @@ function buildGuildView(client, guildId, notice = "") {
     const backBtn = new ButtonBuilder().setCustomId("bc_back").setLabel("رجوع | Back").setEmoji("⬅️").setStyle(ButtonStyle.Secondary);
 
     return { embeds: [embed], components: [new ActionRowBuilder().addComponents(toggleBtn, backBtn)] };
+}
+
+// شاشة التأكيد: هل أنت متأكد؟ نعم / لا — بدون كتابة اسم السيرفر
+function buildConfirmView(client, guildId) {
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return buildPanel(client, "❌ | السيرفر ما عاد موجود.");
+
+    const disabled = isGuildDisabled(guildId);
+    const willDisable = !disabled; // الفعل اللي راح يصير لو ضغط "نعم"
+
+    const embed = new EmbedBuilder()
+        .setColor(willDisable ? 0xFF0000 : 0x00C853)
+        .setTitle(`⚠️ | تأكيد | Confirm`)
+        .setDescription(
+            `**${guild.name}**\n\n` +
+            (willDisable
+                ? "متأكد إنك تبي **توقف** خدمة البوت بهذا السيرفر؟"
+                : "متأكد إنك تبي **ترجّع** خدمة البوت لهذا السيرفر؟")
+        );
+
+    const yesBtn = new ButtonBuilder()
+        .setCustomId(`bc_confirm:${guildId}`)
+        .setLabel("نعم | Yes")
+        .setEmoji("✅")
+        .setStyle(willDisable ? ButtonStyle.Danger : ButtonStyle.Success);
+    const noBtn = new ButtonBuilder().setCustomId(`bc_cancel:${guildId}`).setLabel("لا | No").setEmoji("❌").setStyle(ButtonStyle.Secondary);
+
+    return { embeds: [embed], components: [new ActionRowBuilder().addComponents(yesBtn, noBtn)] };
 }
 
 module.exports = {
@@ -144,6 +172,7 @@ module.exports = {
                 return;
             }
 
+            // الخطوة الأولى: يضغط إيقاف/تفعيل -> تطلع شاشة تأكيد نعم/لا
             if (id.startsWith('bc_toggle:')) {
                 const gid = id.split(':')[1];
                 const guild = client.guilds.cache.get(gid);
@@ -151,49 +180,36 @@ module.exports = {
                     await interaction.update(buildPanel(client, "❌ | السيرفر ما عاد موجود."));
                     return;
                 }
-
-                const disabled = isGuildDisabled(gid);
-                const nameInput = new TextInputBuilder()
-                    .setCustomId("name")
-                    .setLabel("اكتب اسم السيرفر للتأكيد | Server name")
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(true)
-                    .setPlaceholder(guild.name.slice(0, 100));
-
-                const modal = new ModalBuilder()
-                    .setCustomId(`bc_modal:${gid}`)
-                    .setTitle(disabled ? "✅ | تفعيل الخدمة | Enable" : "⛔ | إيقاف الخدمة | Disable")
-                    .addComponents(new ActionRowBuilder().addComponents(nameInput));
-
-                await interaction.showModal(modal);
-                return;
-            }
-            return;
-        }
-
-        if (interaction.isModalSubmit() && id.startsWith('bc_modal:')) {
-            const gid = id.split(':')[1];
-            const guild = client.guilds.cache.get(gid);
-            if (!guild) {
-                await interaction.reply({ content: "❌ | السيرفر ما عاد موجود.", ephemeral: true });
+                await interaction.update(buildConfirmView(client, gid));
                 return;
             }
 
-            const typed = interaction.fields.getTextInputValue("name").trim().toLowerCase();
-            if (typed !== guild.name.trim().toLowerCase()) {
-                await interaction.reply({ content: "❌ | الاسم غير مطابق، ما صار أي تغيير.", ephemeral: true });
+            // ضغط "لا" -> يرجع لشاشة السيرفر بدون أي تغيير
+            if (id.startsWith('bc_cancel:')) {
+                const gid = id.split(':')[1];
+                await interaction.update(buildGuildView(client, gid));
                 return;
             }
 
-            const nowDisabled = !isGuildDisabled(gid);
-            setGuildDisabled(gid, nowDisabled);
+            // ضغط "نعم" -> ينفّذ التبديل فعلياً
+            if (id.startsWith('bc_confirm:')) {
+                const gid = id.split(':')[1];
+                const guild = client.guilds.cache.get(gid);
+                if (!guild) {
+                    await interaction.update(buildPanel(client, "❌ | السيرفر ما عاد موجود."));
+                    return;
+                }
 
-            const notice = nowDisabled
-                ? `⛔ | تم إيقاف خدمة البوت في **${guild.name}**.`
-                : `✅ | تم إرجاع خدمة البوت إلى **${guild.name}**.`;
+                const nowDisabled = !isGuildDisabled(gid);
+                setGuildDisabled(gid, nowDisabled);
 
-            if (interaction.isFromMessage()) await interaction.update(buildGuildView(client, gid, notice));
-            else await interaction.reply({ ...buildGuildView(client, gid, notice), ephemeral: true });
+                const notice = nowDisabled
+                    ? `⛔ | تم إيقاف خدمة البوت في **${guild.name}**.`
+                    : `✅ | تم إرجاع خدمة البوت إلى **${guild.name}**.`;
+
+                await interaction.update(buildGuildView(client, gid, notice));
+                return;
+            }
         }
     }
 };
