@@ -2,7 +2,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, StringSelect
 const fs = require('fs');
 const path = require('path');
 
-const OWNER_ID = "1107355943408259112";
+const OWNER_ID = "1567749813993345142";
 const BACKUP_DIR = path.join(__dirname, '../backups');
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
