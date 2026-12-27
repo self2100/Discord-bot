@@ -75,7 +75,7 @@ async function handleMessage(message) {
         g.muted.push(target.id);
         persist();
         await message.reply({
-            content: `🔇 | تم تفعيل التعنيف على ${target} — كل رسائله بأي روم بتنحذف تلقائياً حتى يُرفع عنه.`,
+            content: `🔇 |  ${target} — كل رسائله بأي روم بتنحذف تلقائياً حتى يُرفع عنه.`,
             allowedMentions: { parse: [] }
         }).catch(() => {});
     } else {
