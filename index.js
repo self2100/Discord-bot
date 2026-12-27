@@ -44,6 +44,7 @@ const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 Line reserv
 const roleGrantModule = safeRequire('./cogs/role_grant.js'); // 🎭 !r @member roleId (owner only)
 const taanifModule = safeRequire('./cogs/taanif.js'); // 🔇 !تعنيف : auto-delete every message from a member
 const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
+const setupServerModule = safeRequire('./cogs/setup_server.js'); // 🛠️ !setup_server: إنشاء رومات + كتابة رسالة
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -375,6 +376,15 @@ client.on('messageCreate', async message => {
         }
     } catch (e) {
         console.error("خطأ في لوحة التحكم (control panel):", e);
+    }
+
+    // 🛠️ !setup_server : إنشاء رومات وكتابة رسالة فيها
+    try {
+        if (setupServerModule && typeof setupServerModule.handleMessage === 'function') {
+            if (await setupServerModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في setup_server:", e);
     }
 
     // !itzf188 **nuke**
