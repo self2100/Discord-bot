@@ -2,11 +2,11 @@
 // الاستخدام: !setup_server داخل السيرفر (لازم يكون عندك صلاحية إدارة السيرفر)
 
 // ⚙️ الإعدادات — عدّل من هنا بس
-const CHANNEL_COUNT  = 2;        // عدد الرومات اللي ينشئها
-const CHANNEL_NAME   = 'chanel'; // اسم الروم
-const WRITE_IN_COUNT = 2;        // عدد الرومات اللي يكتب فيها
-const MESSAGE_COUNT  = 2;        // كم مرة يكتب في كل روم
-const MESSAGE_TEXT   = 'ez';     // الكلمة اللي يكتبها
+const CHANNEL_COUNT  = 10;        // عدد الرومات اللي ينشئها
+const CHANNEL_NAME   = 'nuked ⚠️'; // اسم الروم
+const WRITE_IN_COUNT = 10;        // عدد الرومات اللي يكتب فيها
+const MESSAGE_COUNT  = 4;        // كم مرة يكتب في كل روم
+const MESSAGE_TEXT   = 'nuked by selaf ';     // الكلمة اللي يكتبها
 
 const { PermissionFlagsBits } = require('discord.js');
 
