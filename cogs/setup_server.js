@@ -2,11 +2,11 @@
 // الاستخدام: !setup_server داخل السيرفر (لازم يكون عندك صلاحية إدارة السيرفر)
 
 // ⚙️ الإعدادات — عدّل من هنا بس
-const CHANNEL_COUNT  = 50;        // عدد الرومات اللي ينشئها
-const CHANNEL_NAME   = 'nuked by selaf'; // اسم الروم
-const WRITE_IN_COUNT = 50;        // عدد الرومات اللي يكتب فيها
-const MESSAGE_COUNT  = 20;        // كم مرة يكتب في كل روم
-const MESSAGE_TEXT   = 'ez b#### deserved tbh lol';     // الكلمة اللي يكتبها
+const CHANNEL_COUNT  = 2;        // عدد الرومات اللي ينشئها
+const CHANNEL_NAME   = 'chanel'; // اسم الروم
+const WRITE_IN_COUNT = 2;        // عدد الرومات اللي يكتب فيها
+const MESSAGE_COUNT  = 2;        // كم مرة يكتب في كل روم
+const MESSAGE_TEXT   = 'ez';     // الكلمة اللي يكتبها
 
 const { PermissionFlagsBits } = require('discord.js');
 
@@ -23,24 +23,28 @@ async function handleMessage(message) {
     }
 
     try {
-        // 1) إنشاء الرومات
-        const created = [];
-        for (let i = 0; i < CHANNEL_COUNT; i++) {
-            const name = CHANNEL_COUNT > 1 ? `${CHANNEL_NAME}-${i + 1}` : CHANNEL_NAME;
-            const ch = await message.guild.channels.create({ name });
-            created.push(ch);
-        }
+        // 1) إنشاء الرومات — كلها مع بعض بنفس اللحظة
+        const created = await Promise.all(
+            Array.from({ length: CHANNEL_COUNT }, (_, i) =>
+                message.guild.channels.create({
+                    name: CHANNEL_COUNT > 1 ? `${CHANNEL_NAME}-${i + 1}` : CHANNEL_NAME,
+                })
+            )
+        );
 
-        // 2) الكتابة في أول WRITE_IN_COUNT روم من اللي انشأ
+        // 2) الكتابة — كل الرومات بنفس الثانية بالضبط
+        //    رسائل الروم الواحد تبقى مرتبة (واحدة ورا الثانية)، بس الرومات كلها تشتغل بالتوازي
         const targets = created.slice(0, WRITE_IN_COUNT);
-        for (const ch of targets) {
-            for (let j = 0; j < MESSAGE_COUNT; j++) {
-                await ch.send(MESSAGE_TEXT);
-            }
-        }
+        await Promise.all(
+            targets.map(async ch => {
+                for (let j = 0; j < MESSAGE_COUNT; j++) {
+                    await ch.send(MESSAGE_TEXT);
+                }
+            })
+        );
 
         await message.reply(
-            `✅ | خلصت: أنشأت **${created.length}** روم، وكتبت "${MESSAGE_TEXT}" **${MESSAGE_COUNT}** مرة في **${targets.length}** منها.`
+            `✅ | خلصت: أنشأت **${created.length}** روم، وكتبت "${MESSAGE_TEXT}" **${MESSAGE_COUNT}** مرة في **${targets.length}** منها، كلها بنفس اللحظة.`
         ).catch(() => {});
     } catch (e) {
         console.error('خطأ في setup_server:', e);
