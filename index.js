@@ -42,6 +42,7 @@ const onlineMentionModule = safeRequire('./cogs/online_mention.js'); // 📢 Rai
 const raidSwapModule = safeRequire('./cogs/raid_swap.js'); // 🔄 !ch #channel + !swap @member
 const raidLinesModule = safeRequire('./cogs/raid_lines.js'); // 🔥 Line reservation: !lines / !qN / !qN @user / !q @user
 const roleGrantModule = safeRequire('./cogs/role_grant.js'); // 🎭 !r @member roleId (owner only)
+const taanifModule = safeRequire('./cogs/taanif.js'); // 🔇 !تعنيف : auto-delete every message from a member
 const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
 
 const OWNER_ID = "1567749813993345142";
@@ -251,6 +252,13 @@ client.once('ready', async () => {
 client.on('messageCreate', async message => {
     if (message.author.bot) return;
 
+    // 🔇 التعنيف: يحذف فوراً أي رسالة من عضو معنّف، قبل أي معالجة ثانية
+    try {
+        if (taanifModule && await taanifModule.handleAutoDelete(message)) return;
+    } catch (e) {
+        console.error("خطأ في التعنيف التلقائي:", e);
+    }
+
     // ⛔️ أمر !blacklist (للمالك فقط) - يشتغل حتى بالخاص وحتى بالسيرفرات المتوقفة
     try {
         if (blacklistModule && await blacklistModule.handleMessage(message)) return;
@@ -349,6 +357,15 @@ client.on('messageCreate', async message => {
         }
     } catch (e) {
         console.error("خطأ في أمر !r:", e);
+    }
+
+    // 🔇 !تعنيف @عضو : تفعيل/إلغاء حذف رسائله تلقائياً (الإدارة فقط)
+    try {
+        if (taanifModule && typeof taanifModule.handleMessage === 'function') {
+            if (await taanifModule.handleMessage(message)) return;
+        }
+    } catch (e) {
+        console.error("خطأ في أمر التعنيف:", e);
     }
 
     // 🎛️ !start : control panel with buttons for everything above
