@@ -36,82 +36,46 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// ───────────────────────── نظام الموديلات ─────────────────────────
-// قائمة احتياطية سريعة ومستقرة لو تعذر جلب القائمة
-const FALLBACK_MODELS = [
-    "gemini-2.5-flash",
+// ───────────────────────── نظام الموديلات السريعة ─────────────────────────
+// استخدام أسرع موديلات Flash مباشرة بدون تأخير جلب القائمة من غوغل
+const FAST_MODELS = [
     "gemini-2.0-flash",
-    "gemini-2.5-flash-lite"
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash"
 ];
-
-let modelPoolCache = { models: [], ts: 0 };
-const MODEL_POOL_TTL = 60 * 60 * 1000; // ساعة
 
 // موديلات ثبت إنها ميتة نهائياً (404) بهذا التشغيل
 const deadModels = new Set();
 
 async function getModelPool() {
-    const now = Date.now();
-    const cachedAlive = modelPoolCache.models.filter(m => !deadModels.has(m));
-    if (cachedAlive.length > 0 && (now - modelPoolCache.ts) < MODEL_POOL_TTL) {
-        return cachedAlive;
-    }
-
-    try {
-        const res = await fetchFn(`${GEMINI_BASE}/v1beta/models?key=${GEMINI_API_KEY}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-
-        // نستبعد الموديلات الثقيلة أو اللي ما تنفع للمحادثة النصية السريعة (من ضمنها thinking و pro)
-        const EXCLUDE = /embedding|vision|aqa|tts|image|imagen|veo|lyria|live|audio|omni|robotics|transcribe|translate|research|computer-use|antigravity|banana|gemma|thinking|pro/i;
-
-        const usable = (data.models || [])
-            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
-            .map(m => m.name.replace(/^models\//, ""))
-            .filter(n => !EXCLUDE.test(n));
-
-        // flash أول، وبعدها النسخ المستقرة قبل preview/exp
-        const rank = n => (/flash/i.test(n) ? 0 : 2) + (/preview|exp/i.test(n) ? 1 : 0);
-        const sorted = [...new Set(usable)].sort((a, b) => rank(a) - rank(b));
-
-        const pool = sorted.filter(n => !deadModels.has(n)).slice(0, 3);
-        if (pool.length > 0) {
-            modelPoolCache = { models: pool, ts: now };
-            console.log(`ℹ️ موديلات الذكاء الاصطناعي الشغالة حالياً: ${pool.join(", ")}`);
-            return pool;
-        }
-    } catch (e) {
-        console.log(`⚠️ تعذر جلب قائمة الموديلات من غوغل: ${e.message}`);
-    }
-
-    const lastKnown = modelPoolCache.models.filter(m => !deadModels.has(m));
-    if (lastKnown.length > 0) return lastKnown;
-    const fallback = FALLBACK_MODELS.filter(m => !deadModels.has(m));
-    return fallback.length > 0 ? fallback : [...FALLBACK_MODELS];
+    const alive = FAST_MODELS.filter(m => !deadModels.has(m));
+    return alive.length > 0 ? alive : [...FAST_MODELS];
 }
 
-// نداء مباشر لـ REST API - يدعم نص + صور + فيديو
-async function callGemini(modelName, systemInstruction, history, userParts) {
+// نداء مباشر لـ REST API - يدعم نص + صور + فيديو مع مهلة انتظار 8 ثوانٍ
+async function callGemini(modelName, systemInstruction, history, userParts, hasVideo = false) {
     const url = `${GEMINI_BASE}/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
     const body = {
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [...history, { role: "user", parts: userParts }],
         generationConfig: {
-            maxOutputTokens: 1024, // يمنع الإطالة الزائدة التي تبطئ الرد
+            maxOutputTokens: 1024,
             temperature: 0.7
         }
     };
 
-    // إيقاف التفكير العميق في موديلات 2.5 لتسريع الرد فوراً
-    if (modelName.includes('2.5')) {
-        body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
-
-    const res = await fetchFn(url, {
+    const fetchOptions = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
-    });
+    };
+
+    // مهلة 8 ثوانٍ للنص والصور (و60 ثانية لو فيه فيديو) عشان ما يعلق البوت أبداً
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        fetchOptions.signal = AbortSignal.timeout(hasVideo ? 60000 : 8000);
+    }
+
+    const res = await fetchFn(url, fetchOptions);
 
     if (!res.ok) {
         const errText = await res.text().catch(() => "");
@@ -177,7 +141,6 @@ async function deleteGeminiFile(file) {
 
 // ───────────────────────── الفيديو: المدة والوقت المتوقع ─────────────────────────
 
-// قراءة مدة الفيديو من هيدر MP4/MOV (صندوق mvhd). يرجع بالثواني أو null
 function parseVideoDuration(buf) {
     try {
         const idx = buf.indexOf('mvhd');
@@ -207,7 +170,6 @@ function formatDuration(sec) {
     return s ? `${m} دقيقة و ${s} ثانية` : `${m} دقيقة`;
 }
 
-// الوقت المتوقع للتحليل حسب مدة الفيديو
 function waitText(sec) {
     if (sec == null) return "حوالي دقيقة أو أكثر";
     if (sec <= 10) return "حوالي 30 ثانية";
@@ -238,7 +200,6 @@ function sanitizeFileName(name) {
     return String(name).replace(/[^\w.\-]/g, '_').slice(0, 60);
 }
 
-// يستخرج كتل الكود من رد الذكاء الاصطناعي ويحوّلها لملفات
 function extractCodeFiles(text) {
     const files = [];
     const usedNames = new Set();
@@ -252,7 +213,6 @@ function extractCodeFiles(text) {
         let before = text.slice(last, m.index);
         let wantedName = null;
 
-        // سطر اسم الملف قبل الكتلة: FILE: name.ext
         const fm = before.match(/(?:^|\n)[ \t]*(?:FILE|File|file|ملف)\s*:\s*`?([^\s`]+)`?[ \t]*\n?\s*$/);
         if (fm) {
             wantedName = fm[1];
@@ -281,7 +241,6 @@ function extractCodeFiles(text) {
     return { text: out.trim(), files: files.slice(0, 10) };
 }
 
-// إرسال الرد: النص برسالة، والكود ملفات
 async function sendReply(message, replyText) {
     const { text, files } = extractCodeFiles(replyText);
     const attachments = files.map(f => new AttachmentBuilder(Buffer.from(f.content, 'utf8'), { name: f.name }));
@@ -313,7 +272,6 @@ async function downloadBuffer(url) {
     return Buffer.from(await res.arrayBuffer());
 }
 
-// يجمع الصور والفيديو من الرسالة (أو من الرسالة اللي ردّ عليها لو ما فيها مرفقات)
 async function collectMedia(message) {
     const sources = [message];
     if (message.attachments.size === 0 && message.reference?.messageId) {
@@ -335,7 +293,7 @@ async function collectMedia(message) {
                 if (att.size > MAX_IMAGE_SIZE) notes.push(`الصورة ${att.name} كبيرة (الحد 15MB).`);
                 else if (images.length < MAX_IMAGES) images.push(att);
             } else if (type.startsWith('video/')) {
-                if (video) continue; // فيديو واحد بالمرة
+                if (video) continue;
                 if (att.size > MAX_VIDEO_SIZE) notes.push(`الفيديو ${att.name} كبير (الحد 100MB).`);
                 else video = att;
             }
@@ -565,7 +523,7 @@ module.exports = {
                 + (media.images.length ? ` [أرفق ${media.images.length} صورة]` : "")
                 + (media.video ? " [أرفق فيديو]" : "");
 
-            // ───── الموديلات (يبدأ دائماً بأسرع موديل متاح) ─────
+            // ───── الموديلات ─────
             let replyText = null;
             let busyError = false;
 
@@ -574,7 +532,7 @@ module.exports = {
             for (let i = 0; i < orderedModels.length; i++) {
                 const modelName = orderedModels[i];
                 try {
-                    const text = await callGemini(modelName, SYSTEM_INSTRUCTION, memoryObj.history, userParts);
+                    const text = await callGemini(modelName, SYSTEM_INSTRUCTION, memoryObj.history, userParts, Boolean(media.video));
                     replyText = text.trim();
 
                     if (replyText) {
