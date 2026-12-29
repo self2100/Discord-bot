@@ -12,7 +12,7 @@ const {
 const OWNER_ID = "1567749813993345142";
 const BOT_NAME = "self";
 const MEMORY_TIMEOUT = 3600 * 1000;
-const MAX_HISTORY = 20; // آخر 20 رسالة فقط
+const MAX_HISTORY = 10; // آخر 10 رسائل فقط لتسريع الرد
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com";
@@ -37,19 +37,15 @@ function sleep(ms) {
 }
 
 // ───────────────────────── نظام الموديلات ─────────────────────────
-// نسأل غوغل عن الموديلات الشغالة بهذا المفتاح، ونختار 3 منها ونتناوب بينها.
-
-// قائمة احتياطية لو تعذر جلب القائمة
+// قائمة احتياطية سريعة ومستقرة لو تعذر جلب القائمة
 const FALLBACK_MODELS = [
     "gemini-2.5-flash",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-pro"
+    "gemini-2.0-flash",
+    "gemini-2.5-flash-lite"
 ];
 
 let modelPoolCache = { models: [], ts: 0 };
 const MODEL_POOL_TTL = 60 * 60 * 1000; // ساعة
-let rrIndex = 0;
 
 // موديلات ثبت إنها ميتة نهائياً (404) بهذا التشغيل
 const deadModels = new Set();
@@ -66,8 +62,8 @@ async function getModelPool() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
-        // نستبعد الموديلات اللي ما تنفع للمحادثة النصية (صوت، صور، فيديو، لايف، تضمين...)
-        const EXCLUDE = /embedding|vision|aqa|tts|image|imagen|veo|lyria|live|audio|omni|robotics|transcribe|translate|research|computer-use|antigravity|banana|gemma/i;
+        // نستبعد الموديلات الثقيلة أو اللي ما تنفع للمحادثة النصية السريعة (من ضمنها thinking و pro)
+        const EXCLUDE = /embedding|vision|aqa|tts|image|imagen|veo|lyria|live|audio|omni|robotics|transcribe|translate|research|computer-use|antigravity|banana|gemma|thinking|pro/i;
 
         const usable = (data.models || [])
             .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
@@ -99,8 +95,17 @@ async function callGemini(modelName, systemInstruction, history, userParts) {
     const url = `${GEMINI_BASE}/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
     const body = {
         systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [...history, { role: "user", parts: userParts }]
+        contents: [...history, { role: "user", parts: userParts }],
+        generationConfig: {
+            maxOutputTokens: 1024, // يمنع الإطالة الزائدة التي تبطئ الرد
+            temperature: 0.7
+        }
     };
+
+    // إيقاف التفكير العميق في موديلات 2.5 لتسريع الرد فوراً
+    if (modelName.includes('2.5')) {
+        body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
 
     const res = await fetchFn(url, {
         method: "POST",
@@ -560,14 +565,11 @@ module.exports = {
                 + (media.images.length ? ` [أرفق ${media.images.length} صورة]` : "")
                 + (media.video ? " [أرفق فيديو]" : "");
 
-            // ───── الموديلات ─────
+            // ───── الموديلات (يبدأ دائماً بأسرع موديل متاح) ─────
             let replyText = null;
             let busyError = false;
 
-            const pool = await getModelPool();
-            const startIdx = rrIndex % pool.length;
-            rrIndex++;
-            const orderedModels = [...pool.slice(startIdx), ...pool.slice(0, startIdx)];
+            const orderedModels = await getModelPool();
 
             for (let i = 0; i < orderedModels.length; i++) {
                 const modelName = orderedModels[i];
@@ -587,7 +589,6 @@ module.exports = {
                     console.log(`⚠️ فشل الموديل ${modelName}: ${e.message}`);
                     if (e.status === 503 || e.status === 429) busyError = true;
                     if (e.status === 404) deadModels.add(modelName);
-                    if (i < orderedModels.length - 1) await sleep(400);
                     continue;
                 }
             }
