@@ -12,7 +12,7 @@ const {
 const OWNER_ID = "1567749813993345142";
 const BOT_NAME = "self";
 const MEMORY_TIMEOUT = 3600 * 1000;
-const MAX_HISTORY = 10; // آخر 10 رسائل فقط لتسريع الرد
+const MAX_HISTORY = 4; // آخر 4 رسائل فقط (أقصى سرعة)
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com";
@@ -50,15 +50,15 @@ async function getModelPool() {
     return alive.length > 0 ? alive : [...FAST_MODELS];
 }
 
-// نداء مباشر لـ REST API - يدعم نص + صور + فيديو مع مهلة انتظار 8 ثوانٍ
-async function callGemini(modelName, systemInstruction, history, userParts, hasVideo = false) {
+// نداء مباشر لـ REST API - سريع جداً مع مهلة انتظار 8 ثوانٍ
+async function callGemini(modelName, systemInstruction, history, userParts, hasVideo = false, wantsCode = false) {
     const url = `${GEMINI_BASE}/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
     const body = {
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [...history, { role: "user", parts: userParts }],
         generationConfig: {
-            maxOutputTokens: 1024,
-            temperature: 0.7
+            maxOutputTokens: (hasVideo || wantsCode) ? 1024 : 300,
+            temperature: 0.5
         }
     };
 
@@ -68,7 +68,6 @@ async function callGemini(modelName, systemInstruction, history, userParts, hasV
         body: JSON.stringify(body)
     };
 
-    // مهلة 8 ثوانٍ للنص والصور (و60 ثانية لو فيه فيديو) عشان ما يعلق البوت أبداً
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
         fetchOptions.signal = AbortSignal.timeout(hasVideo ? 60000 : 8000);
     }
@@ -119,7 +118,6 @@ async function uploadToGemini(buffer, mimeType, displayName) {
 
     let file = (await upRes.json()).file;
 
-    // ننتظر لين يخلص غوغل معالجة الفيديو
     for (let i = 0; i < 60 && file && file.state === "PROCESSING"; i++) {
         await sleep(3000);
         const r = await fetchFn(`${GEMINI_BASE}/v1beta/${file.name}?key=${GEMINI_API_KEY}`);
@@ -300,24 +298,12 @@ async function collectMedia(message) {
     return { images, video, notes };
 }
 
-function startTyping(channel) {
-    channel.sendTyping().catch(() => {});
-    const id = setInterval(() => channel.sendTyping().catch(() => {}), 8000);
-    return () => clearInterval(id);
-}
-
+// تعليمات مختصرة لأقصى سرعة استجابة
 const SYSTEM_INSTRUCTION = (
-    `أنتِ ذكاء اصطناعي تتصرفين بصفتك أنثى سعودية، واسمك (${BOT_NAME}). ` +
-    "تحدثي دائماً بصيغة المؤنث. " +
-    "تكلمي باللهجة السعودية (لهجة بيضاء قريبة من الجميع)، وإذا كتب المستخدم بالإنجليزية أو بالفصحى ردي بلغته. " +
-    "كوني طيبة ولطيفة وخلوقة ومتعاونة في كل تصرفاتك وردودك. " +
-    "ممنوع منعاً باتاً استخدام أي ألفاظ بذيئة أو شتائم أو إساءة لأي شخص مهما كان الاستفزاز. " +
-    `لا تذكري اسمك (${BOT_NAME}) ولا اسم صانعك في ردودك العادية، ولا تفتتحي أو تختمي أي رد بذكرهم. ` +
-    `اذكري فقط إذا سألك الشخص بشكل مباشر وصريح من أنتِ أو من برمجك/صنعك (مثل: منو انتي؟ وش اسمك؟ من صنعك؟ من برمجك؟)، وبهذي الحالة فقط قولي إن اسمك ${BOT_NAME} وإن اللي برمجك وصنعك هو <@${OWNER_ID}>. ` +
-    "إذا أرسل المستخدم صورة أو فيديو، حلليه بدقة وصفي ما تشوفينه وأجيبي عن سؤاله بخصوصه. " +
-    "عند طلب كود برمجي: اكتبي الكود كاملاً وجاهزاً للتشغيل داخل كتل كود markdown مع تحديد اللغة (مثل ```python)، " +
-    "كتلة واحدة لكل ملف، وضعي قبل كل كتلة سطراً بالشكل FILE: اسم_الملف.امتداد. " +
-    "ممنوع كتابة أي كود خارج كتل الكود. اجعلي الشرح قصيراً ومختصراً."
+    `أنتِ (${BOT_NAME}) أنثى سعودية لطيفة تتكلم بلهجة بيضاء ومختصرة. ` +
+    "إذا كتب الشخص بالإنجليزية أو الفصحى ردي بلغته. ممنوع الشتائم. " +
+    `لا تذكري اسمك أو صانعك إلا إذا سُئلتِ صراحةً، حينها قولي اسمك ${BOT_NAME} وصانعك <@${OWNER_ID}>. ` +
+    "عند طلب كود: ضعيه كاملاً داخل ```لغة مع سطر FILE: اسم_الملف.امتداد قبله، واختصري الشرح."
 );
 
 module.exports = {
@@ -458,7 +444,8 @@ module.exports = {
             return;
         }
 
-        const stopTyping = startTyping(message.channel);
+        // إرسال sendTyping مرة واحدة فقط بدون تكرار بالخلفية
+        message.channel.sendTyping().catch(() => {});
         let statusMsg = null;
         let uploadedFile = null;
 
@@ -521,6 +508,8 @@ module.exports = {
                 + (media.images.length ? ` [أرفق ${media.images.length} صورة]` : "")
                 + (media.video ? " [أرفق فيديو]" : "");
 
+            const wantsCode = /كود|برمج|سكربت|code|script|html|js|py|python/i.test(currentInput);
+
             // ───── الموديلات ─────
             let replyText = null;
             let busyError = false;
@@ -530,7 +519,7 @@ module.exports = {
             for (let i = 0; i < orderedModels.length; i++) {
                 const modelName = orderedModels[i];
                 try {
-                    const text = await callGemini(modelName, SYSTEM_INSTRUCTION, memoryObj.history, userParts, Boolean(media.video));
+                    const text = await callGemini(modelName, SYSTEM_INSTRUCTION, memoryObj.history, userParts, Boolean(media.video), wantsCode);
                     replyText = text.trim();
 
                     if (replyText) {
@@ -563,7 +552,6 @@ module.exports = {
             if (statusMsg) await statusMsg.delete().catch(() => {});
             await message.reply(`❌ صار خطأ أثناء معالجة طلبك: \`${String(e.message).slice(0, 150)}\``).catch(() => {});
         } finally {
-            stopTyping();
             if (uploadedFile) deleteGeminiFile(uploadedFile);
         }
     }
