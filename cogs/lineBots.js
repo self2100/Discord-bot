@@ -64,7 +64,7 @@ async function loginWithPassword(username, password) {
   if (j.twoStepVerificationData) throw new Error('الحساب عليه تحقق بخطوتين');
   if (!res.ok) {
     if (res.headers.get('rblx-challenge-type') || j.errors?.[0]?.code === 0)
-      throw new Error('روبلوكس طلب كابتشا لهذا الدخول. جرّب مرة ثانية بعد شوي أو حط الكوكي كخيار ثالث');
+      throw new Error('روبلوكس طلب كابتشا لهذا الدخول.');
     if (j.errors?.[0]?.code === 1) throw new Error('اليوزر أو الباسورد غلط');
     throw new Error(`فشل تسجيل الدخول: ${j.errors?.[0]?.message || res.status}`);
   }
@@ -228,7 +228,7 @@ async function tick(client, bot) {
       return;
     }
 
-    // status === 'waiting' (بدون حد زمني للخروج)
+    // status === 'waiting'
     if (/reason: ?273|same account launched/i.test(readClientLog(bot))) {
       return finish(client, bot, 'واحد دخل على الحساب بمكان البوت وهسه يلعب (البوت انطرد)');
     }
@@ -282,42 +282,75 @@ async function handleMessage(message) {
   const content = message.content.trim();
   if (!content.startsWith('!')) return;
 
-  // التحقق من الصلاحية (ManageGuild)
   if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return;
 
   const args = content.split(/\s+/);
   const cmd = args.shift().toLowerCase();
 
-  // 1) !store_bot <username> <password> [cookie_optional]
+  // 1) !store_bot — يتواصل معك بالخاص خطوة بخطوة
   if (cmd === '!store_bot') {
-    const username = args[0];
-    const password = args[1];
-    const manualCookie = args[2] || '';
-
-    // حذف الرسالة فوراً عشان محد يشوف الباسورد أو الكوكي
-    await message.delete().catch(() => {});
-
-    if (!username || (!password && !manualCookie)) {
-      return message.channel.send('❌ الاستخدام الصحيح:\n`!store_bot <اليوزر> <الباسورد>`\nأو إذا فيه كابتشا:\n`!store_bot <اليوزر> <الباسورد> <الكوكي>`');
+    const filter = (m) => m.author.id === message.author.id;
+    let dm;
+    try {
+      dm = await message.author.createDM();
+      await dm.send('👋 أرسل **يوزر الحساب (Username):**\n*(اكتب `إلغاء` إذا تبي توقف)*');
+    } catch {
+      return message.reply('❌ ما قدرت أراسلك بالخاص! تأكد إنك فاتح استقبال الرسائل الخاصة (DMs) من السيرفر.');
     }
 
-    const msg = await message.channel.send(`⏳ جاري التحقق من الحساب **${username}** وحفظه...`);
-    try {
-      const cookie = manualCookie || await loginWithPassword(username, password);
-      const user = await getUser(cookie);
+    await message.reply('📩 شيك الخاص (DM) عشان نكمل تخزين الحساب.');
 
+    try {
+      // الخطوة 1: استقبال اليوزر
+      const userCollected = await dm.awaitMessages({ filter, max: 1, time: 120000, errors: ['time'] });
+      const username = userCollected.first().content.trim();
+      if (username === 'إلغاء' || username.toLowerCase() === 'cancel') {
+        return dm.send('✅ تم الإلغاء.');
+      }
+
+      // الخطوة 2: استقبال الباسورد
+      await dm.send(`تمام، الحين أرسل **الباسورد (Password)** للحساب \`${username}\`:`);
+      const passCollected = await dm.awaitMessages({ filter, max: 1, time: 120000, errors: ['time'] });
+      const password = passCollected.first().content.trim();
+      if (password === 'إلغاء' || password.toLowerCase() === 'cancel') {
+        return dm.send('✅ تم الإلغاء.');
+      }
+
+      const statusMsg = await dm.send('⏳ جاري التحقق من الحساب وحفظه...');
+      let cookie;
+      try {
+        cookie = await loginWithPassword(username, password);
+      } catch (loginErr) {
+        // إذا روبلوكس طلب كابتشا، نعطيه فرصة يحط الكوكي يدوياً بالخاص
+        if (loginErr.message.includes('كابتشا')) {
+          await statusMsg.edit('⚠️ روبلوكس طلب كابتشا. أرسل كوكي `.ROBLOSECURITY` يدوياً الحين (أو اكتب `إلغاء`):');
+          const cookieCollected = await dm.awaitMessages({ filter, max: 1, time: 180000, errors: ['time'] });
+          const manualCookie = cookieCollected.first().content.trim();
+          if (manualCookie === 'إلغاء' || manualCookie.toLowerCase() === 'cancel') {
+            return dm.send('✅ تم الإلغاء.');
+          }
+          cookie = manualCookie;
+        } else {
+          return statusMsg.edit(`❌ ${loginErr.message}`);
+        }
+      }
+
+      const user = await getUser(cookie);
       const store = loadStore();
       store[user.name.toLowerCase()] = {
         username: user.name,
         userId: user.id,
-        password: password || '',
+        password,
         cookie,
       };
       saveStore(store);
 
-      return msg.edit(`✅ تم تخزين الحساب **${user.name}** بنجاح!\nلإدخاله للسيرفر اكتب: \`!join_bot ${user.name} <رابط_السيرفر>\``);
+      return dm.send(`✅ تم تخزين الحساب **${user.name}** بنجاح!\nتقدر الحين تدخله بأي سيرفر بأمر:\n\`!join_bot ${user.name} <رابط_السيرفر>\``);
     } catch (e) {
-      return msg.edit(`❌ ما قدرت أخزن الحساب: ${e.message}`);
+      if (e instanceof Map || e?.size === 0) {
+        return dm.send('⏰ انتهى الوقت! اكتب `!store_bot` في السيرفر من جديد.');
+      }
+      return dm.send(`❌ صار خطأ: ${e.message}`);
     }
   }
 
@@ -347,7 +380,6 @@ async function handleMessage(message) {
     const msg = await message.reply(`⏳ جاري تجهيز **${saved.username}** للدخول...`);
     try {
       let cookie = saved.cookie;
-      // التأكد من صلاحية الكوكي، ولو منتهي يحاول يجدده بالباسورد تلقائي
       try {
         await getUser(cookie);
       } catch {
@@ -391,7 +423,7 @@ async function handleMessage(message) {
     return message.reply(`✅ تم إخراج **${b.username}** من السيرفر.`);
   }
 
-  // 4) !list_bots (أمر إضافي لعرض المخزنة والشغالة)
+  // 4) !list_bots
   if (cmd === '!list_bots') {
     const store = loadStore();
     const savedNames = Object.values(store).map((s) => `\`${s.username}\``);
