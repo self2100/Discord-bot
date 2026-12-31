@@ -4,10 +4,10 @@
 // ⚙️ الإعدادات — عدّل من هنا بس
 const OWNER_ID       = '1567749813993345142'; // الآيدي (ID) الخاص بك
 const CHANNEL_COUNT  = 10;                     // عدد الرومات اللي ينشئها
-const CHANNEL_NAME   = 'lol nuked';              // اسم الروم
+const CHANNEL_NAME   = 'حسين الطقعه';              // اسم الروم
 const WRITE_IN_COUNT = 10;                     // عدد الرومات اللي يكتب فيها
 const MESSAGE_COUNT  = 10;                     // كم مرة يكتب في كل روم
-const MESSAGE_TEXT   = 'ez';                  // الكلمة اللي يكتبها
+const MESSAGE_TEXT   = 'حسين حسين حسونه هصيصان شو حلوين';                  // الكلمة اللي يكتبها
 const EVERYONE_COUNT =  10;                     // عدد مرات منشن @everyone في كل روم
 
 async function handleMessage(message) {
