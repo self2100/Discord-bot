@@ -1,24 +1,35 @@
 // cogs/lineBots.js — discord.js v14 + Node 18+ (التشغيل الفعلي للكلاينت يحتاج Windows)
-// متوافق مع نظام الربط التلقائي بـ index.js (SlashCommandBuilder + handleXxx)
-const {
-  SlashCommandBuilder, EmbedBuilder, ModalBuilder, TextInputBuilder,
-  TextInputStyle, ActionRowBuilder, PermissionFlagsBits,
-} = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const { exec, execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 
-const MAX_WAIT = 60 * 60 * 1000;      // ساعة كاملة
-const JOIN_TIMEOUT = 5 * 60 * 1000;   // مهلة كل محاولة دخول (طويلة للجهاز/البنق الضعيف)
-const MAX_ATTEMPTS = 3;               // عدد محاولات الدخول لكل بوت
-const MAX_BOTS = Number(process.env.LINEBOTS_MAX) || 5; // أقصى عدد بوتات بنفس الوقت (حسب قوة الجهاز)
-const TICK = 20 * 1000;               // فحص كل 20 ثانية
-const LAUNCH_GAP = 10 * 1000;         // فاصل بعد ما ينتهي دخول بوت قبل تشغيل اللي بعده
+const STORE_FILE = path.join(__dirname, 'storedBots.json'); // ملف حفظ الحسابات
 
-const bots = new Map();               // username(lowercase) -> bot  (بالذاكرة فقط)
+const JOIN_TIMEOUT = 5 * 60 * 1000;   // مهلة كل محاولة دخول
+const MAX_ATTEMPTS = 3;               // عدد محاولات الدخول لكل بوت
+const MAX_BOTS = Number(process.env.LINEBOTS_MAX) || 5;
+const TICK = 20 * 1000;               // فحص كل 20 ثانية
+const LAUNCH_GAP = 10 * 1000;         // فاصل بين تشغيل كل بوت واللي بعده
+
+const bots = new Map();               // البوتات الشغالة حالياً في الذاكرة
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------------- دوال التخزين (JSON) ---------------- */
+function loadStore() {
+  try {
+    if (!fs.existsSync(STORE_FILE)) return {};
+    return JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function saveStore(data) {
+  fs.writeFileSync(STORE_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
 
 /* ---------------- Roblox helpers ---------------- */
 async function rbx(cookie, url, { method = 'GET', body, headers = {}, csrf } = {}) {
@@ -45,7 +56,6 @@ async function getUser(cookie) {
   return r.json(); // {id, name}
 }
 
-// تسجيل دخول باليوزر والباسورد (حسابات بدون تحقق بخطوتين) ويرجع كوكي الجلسة
 async function loginWithPassword(username, password) {
   const res = await rbx('', 'https://auth.roblox.com/v2/login', {
     method: 'POST', body: { ctype: 'Username', cvalue: username, password },
@@ -54,7 +64,7 @@ async function loginWithPassword(username, password) {
   if (j.twoStepVerificationData) throw new Error('الحساب عليه تحقق بخطوتين');
   if (!res.ok) {
     if (res.headers.get('rblx-challenge-type') || j.errors?.[0]?.code === 0)
-      throw new Error('روبلوكس طلب كابتشا لهذا الدخول. جرّب مرة ثانية بعد شوي أو حط الكوكي يدوياً بالخانة الاختيارية');
+      throw new Error('روبلوكس طلب كابتشا لهذا الدخول. جرّب مرة ثانية بعد شوي أو حط الكوكي كخيار ثالث');
     if (j.errors?.[0]?.code === 1) throw new Error('اليوزر أو الباسورد غلط');
     throw new Error(`فشل تسجيل الدخول: ${j.errors?.[0]?.message || res.status}`);
   }
@@ -63,7 +73,6 @@ async function loginWithPassword(username, password) {
   return c.split(';')[0].slice('.ROBLOSECURITY='.length);
 }
 
-// يدعم: share?code=..&type=ExperienceInvite/Server ، privateServerLinkCode ، gameInstanceId (مثل روابط RoQoL)
 async function resolveTarget(cookie, link) {
   const u = new URL(link.trim());
   const q = u.searchParams;
@@ -73,7 +82,7 @@ async function resolveTarget(cookie, link) {
       body: { linkId: q.get('code'), linkType: q.get('type') },
     });
     const j = await r.json();
-    console.log('[lineBots] resolve-link:', JSON.stringify(j)); // للتأكد من أسماء الحقول
+    console.log('[lineBots] resolve-link:', JSON.stringify(j));
     const e = j.experienceInviteData, p = j.privateServerInviteData;
     if (e?.placeId && e?.instanceId) return { kind: 'job', placeId: e.placeId, jobId: e.instanceId };
     if (p?.placeId && p?.linkCode) return { kind: 'private', placeId: p.placeId, linkCode: p.linkCode };
@@ -138,7 +147,6 @@ async function stopClient(bot) {
   } catch { /* ignore */ }
 }
 
-// يقرأ لوق الكلاينت الخاص بالبوت (للتفريق إذا انطرد لأن أحد دخل الحساب: reason 273)
 function readClientLog(bot) {
   try {
     const dir = path.join(process.env.LOCALAPPDATA, 'Roblox', 'logs');
@@ -198,8 +206,8 @@ async function tick(client, bot) {
         bot.joinedAt = Date.now();
         await send(client, bot, new EmbedBuilder()
           .setColor(0x2ecc71)
-          .setTitle('🟢 البوت دخل السيرفر وينتظر')
-          .setDescription(`ينتظر لين يدخل أحد على الحساب (حد أقصى ساعة).`)
+          .setTitle('🟢 البوت دخل السيرفر')
+          .setDescription(`البوت بيبقى داخل السيرفر لين تطلعه بأمر \`!leave_bot ${bot.username}\` أو يدخل أحد على الحساب.`)
           .addFields(
             { name: 'الحساب', value: bot.username, inline: true },
             { name: 'رابط السيرفر', value: bot.link.slice(0, 1000) },
@@ -220,10 +228,7 @@ async function tick(client, bot) {
       return;
     }
 
-    // status === 'waiting'
-    if (Date.now() - bot.joinedAt >= MAX_WAIT) {
-      return finish(client, bot, 'مرت ساعة كاملة وما دخل أحد على الحساب');
-    }
+    // status === 'waiting' (بدون حد زمني للخروج)
     if (/reason: ?273|same account launched/i.test(readClientLog(bot))) {
       return finish(client, bot, 'واحد دخل على الحساب بمكان البوت وهسه يلعب (البوت انطرد)');
     }
@@ -247,38 +252,12 @@ async function tick(client, bot) {
   }
 }
 
-/* ---------------- الأوامر ---------------- */
-// أمر واحد بثلاث أوامر فرعية: /line-bot add | list | remove
-const lineBot = new SlashCommandBuilder()
-  .setName('line-bot').setDescription('إدارة بوتات روبلوكس (لاين)')
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-  .addSubcommand((sc) => sc.setName('add').setDescription('إضافة بوت لاين جديد'))
-  .addSubcommand((sc) => sc.setName('list').setDescription('عرض البوتات مرتبة من الأقل وقتاً للأعلى'))
-  .addSubcommand((sc) => sc.setName('remove').setDescription('إيقاف بوت')
-    .addStringOption((o) => o.setName('username').setDescription('يوزر الحساب').setRequired(true)));
-
-const remaining = (b) => (b.status === 'waiting' ? Math.max(0, MAX_WAIT - (Date.now() - b.joinedAt)) : MAX_WAIT);
-const fmt = (ms) => `${Math.floor(ms / 60000)}د ${Math.floor((ms % 60000) / 1000)}ث`;
-
-function buildModal() {
-  const input = (id, label, style = TextInputStyle.Short, required = true) =>
-    new ActionRowBuilder().addComponents(
-      new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required));
-  return new ModalBuilder().setCustomId('lb_add').setTitle('إضافة بوت لاين').addComponents(
-    input('username', 'يوزر الحساب'),
-    input('password', 'الباسورد'),
-    input('link', 'رابط السيرفر (share / ROqol / خاص)'),
-    input('cookie', 'كوكي .ROBLOSECURITY (اختياري)', TextInputStyle.Paragraph, false),
-  );
-}
-
 let queue = Promise.resolve();
 const enqueue = (fn) => { queue = queue.then(fn).catch(() => {}).then(() => sleep(LAUNCH_GAP)); };
 
-// يشغّل بوت واحد ويستنى لين يدخل السيرفر (أو يفشل) قبل ما يبدأ اللي بعده — يريّح الجهاز الضعيف
 async function startBot(client, bot) {
   try {
-    if (bots.get(bot.username.toLowerCase()) !== bot) return; // انحذف بالأثناء
+    if (bots.get(bot.username.toLowerCase()) !== bot) return;
     bot.status = 'joining';
     await launch(bot);
     const t0 = Date.now();
@@ -289,64 +268,158 @@ async function startBot(client, bot) {
   }
 }
 
-// يُستدعى مرة وحدة من index.js داخل client.once('ready')
-function init(client) {
-  setInterval(() => bots.forEach((b) => tick(client, b)), TICK);
-}
+const uptime = (b) => (b.status === 'waiting' ? Date.now() - b.joinedAt : 0);
+const fmt = (ms) => {
+  const hrs = Math.floor(ms / 3600000);
+  const mins = Math.floor((ms % 3600000) / 60000);
+  const secs = Math.floor((ms % 60000) / 1000);
+  return hrs > 0 ? `${hrs}س ${mins}د` : `${mins}د ${secs}ث`;
+};
 
-async function lineBotAddCmd(interaction) {
-  return interaction.showModal(buildModal());
-}
+/* ---------------- معالج أوامر الرسائل (!) ---------------- */
+async function handleMessage(message) {
+  if (message.author.bot || !message.guild) return;
+  const content = message.content.trim();
+  if (!content.startsWith('!')) return;
 
-async function lineBotListCmd(interaction) {
-  const list = [...bots.values()].sort((a, b) => remaining(a) - remaining(b));
-  const e = new EmbedBuilder().setColor(0x3498db).setTitle(`🤖 بوتات اللاين (${list.length})`)
-    .setDescription(list.length
-      ? list.map((b, n) => `**${n + 1}.** \`${b.username}\` — ${b.status === 'waiting' ? '🟢 ينتظر' : b.status === 'queued' ? '⏳ بالطابور' : '🟡 يدخل'} — باقي ${fmt(remaining(b))}`).join('\n')
-      : 'ماكو بوتات هسه.');
-  return interaction.reply({ embeds: [e] });
-}
+  // التحقق من الصلاحية (ManageGuild)
+  if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return;
 
-async function lineBotRemoveCmd(interaction) {
-  const b = bots.get(interaction.options.getString('username').toLowerCase());
-  if (!b) return interaction.reply({ content: 'ما لقيت هالبوت.', ephemeral: true });
-  await finish(interaction.client, b, `تم إيقافه يدوياً بواسطة <@${interaction.user.id}>`);
-  return interaction.reply({ content: 'تم ✅', ephemeral: true });
-}
+  const args = content.split(/\s+/);
+  const cmd = args.shift().toLowerCase();
 
-// معالج الأمر /line-bot (يوزّع حسب الأمر الفرعي)
-async function handleLineBot(interaction) {
-  const sub = interaction.options.getSubcommand();
-  if (sub === 'add') return lineBotAddCmd(interaction);
-  if (sub === 'list') return lineBotListCmd(interaction);
-  if (sub === 'remove') return lineBotRemoveCmd(interaction);
-}
+  // 1) !store_bot <username> <password> [cookie_optional]
+  if (cmd === '!store_bot') {
+    const username = args[0];
+    const password = args[1];
+    const manualCookie = args[2] || '';
 
-// نافذة الإضافة (customId يبدأ بـ lb_)
-async function handleModal(interaction) {
-  if (interaction.customId !== 'lb_add') return;
-  await interaction.deferReply({ ephemeral: true });
-  const label = interaction.fields.getTextInputValue('username').trim();
-  let password = interaction.fields.getTextInputValue('password');
-  let cookie = interaction.fields.getTextInputValue('cookie').trim();
-  const link = interaction.fields.getTextInputValue('link').trim();
-  try {
-    if (!cookie) cookie = await loginWithPassword(label, password);
-    password = null; // الباسورد ما ينخزن
-    const user = await getUser(cookie);
-    if (bots.has(user.name.toLowerCase())) throw new Error('هالحساب شغال أصلاً');
-    if (bots.size >= MAX_BOTS) throw new Error(`وصلت الحد الأقصى (${MAX_BOTS} بوتات) — الجهاز ما يتحمل أكثر`);
-    const target = await resolveTarget(cookie, link);
-    const bot = {
-      username: user.name, userId: user.id, cookie, link, target,
-      ownerId: interaction.user.id, channelId: interaction.channelId, status: 'queued', misses: 0, attempts: 0,
-    };
-    bots.set(bot.username.toLowerCase(), bot);
-    enqueue(() => startBot(interaction.client, bot));
-    await interaction.editReply(`تمت إضافة **${bot.username}** وراح يدخل السيرفر، بوصلك إشعار.`);
-  } catch (e) {
-    await interaction.editReply(`❌ ${e.message}`);
+    // حذف الرسالة فوراً عشان محد يشوف الباسورد أو الكوكي
+    await message.delete().catch(() => {});
+
+    if (!username || (!password && !manualCookie)) {
+      return message.channel.send('❌ الاستخدام الصحيح:\n`!store_bot <اليوزر> <الباسورد>`\nأو إذا فيه كابتشا:\n`!store_bot <اليوزر> <الباسورد> <الكوكي>`');
+    }
+
+    const msg = await message.channel.send(`⏳ جاري التحقق من الحساب **${username}** وحفظه...`);
+    try {
+      const cookie = manualCookie || await loginWithPassword(username, password);
+      const user = await getUser(cookie);
+
+      const store = loadStore();
+      store[user.name.toLowerCase()] = {
+        username: user.name,
+        userId: user.id,
+        password: password || '',
+        cookie,
+      };
+      saveStore(store);
+
+      return msg.edit(`✅ تم تخزين الحساب **${user.name}** بنجاح!\nلإدخاله للسيرفر اكتب: \`!join_bot ${user.name} <رابط_السيرفر>\``);
+    } catch (e) {
+      return msg.edit(`❌ ما قدرت أخزن الحساب: ${e.message}`);
+    }
+  }
+
+  // 2) !join_bot <username> <server_link>
+  if (cmd === '!join_bot') {
+    const username = args[0];
+    const link = args[1];
+
+    if (!username || !link) {
+      return message.reply('❌ الاستخدام الصحيح:\n`!join_bot <يوزر_الحساب> <رابط_السيرفر>`');
+    }
+
+    const key = username.toLowerCase();
+    const store = loadStore();
+    const saved = store[key];
+
+    if (!saved) {
+      return message.reply(`❌ الحساب \`${username}\` مو مخزّن! خزّنه أول بأمر \`!store_bot\`.`);
+    }
+    if (bots.has(key)) {
+      return message.reply(`⚠️ الحساب **${saved.username}** شغال أصلاً.`);
+    }
+    if (bots.size >= MAX_BOTS) {
+      return message.reply(`⚠️ وصلت الحد الأقصى (${MAX_BOTS} بوتات) — الجهاز ما يتحمل أكثر.`);
+    }
+
+    const msg = await message.reply(`⏳ جاري تجهيز **${saved.username}** للدخول...`);
+    try {
+      let cookie = saved.cookie;
+      // التأكد من صلاحية الكوكي، ولو منتهي يحاول يجدده بالباسورد تلقائي
+      try {
+        await getUser(cookie);
+      } catch {
+        if (!saved.password) throw new Error('الكوكي منتهي وما فيه باسورد محفوظ لتجديده.');
+        cookie = await loginWithPassword(saved.username, saved.password);
+        saved.cookie = cookie;
+        store[key] = saved;
+        saveStore(store);
+      }
+
+      const target = await resolveTarget(cookie, link);
+      const bot = {
+        username: saved.username,
+        userId: saved.userId,
+        cookie,
+        link,
+        target,
+        ownerId: message.author.id,
+        channelId: message.channel.id,
+        status: 'queued',
+        misses: 0,
+        attempts: 0,
+      };
+      bots.set(key, bot);
+      enqueue(() => startBot(message.client, bot));
+      return msg.edit(`✅ تمت إضافة **${bot.username}** بالطابور وراح يدخل السيرفر، بوصلك إشعار.`);
+    } catch (e) {
+      return msg.edit(`❌ خطأ: ${e.message}`);
+    }
+  }
+
+  // 3) !leave_bot <username>
+  if (cmd === '!leave_bot') {
+    const username = args[0];
+    if (!username) return message.reply('❌ اكتب يوزر الحساب: `!leave_bot <اليوزر>`');
+
+    const b = bots.get(username.toLowerCase());
+    if (!b) return message.reply('❌ ما لقيت هالبوت شغال حالياً.');
+
+    await finish(message.client, b, `تم إخراجه يدوياً بواسطة <@${message.author.id}>`);
+    return message.reply(`✅ تم إخراج **${b.username}** من السيرفر.`);
+  }
+
+  // 4) !list_bots (أمر إضافي لعرض المخزنة والشغالة)
+  if (cmd === '!list_bots') {
+    const store = loadStore();
+    const savedNames = Object.values(store).map((s) => `\`${s.username}\``);
+    const active = [...bots.values()].sort((a, b) => uptime(b) - uptime(a));
+
+    const e = new EmbedBuilder()
+      .setColor(0x3498db)
+      .setTitle('🤖 إدارة بوتات اللاين')
+      .addFields(
+        {
+          name: `💾 الحسابات المخزّنة (${savedNames.length})`,
+          value: savedNames.length ? savedNames.join(', ') : 'ماكو حسابات مخزّنة.',
+        },
+        {
+          name: `🟢 الشغالة حالياً (${active.length})`,
+          value: active.length
+            ? active.map((b, n) => `**${n + 1}.** \`${b.username}\` — ${b.status === 'waiting' ? `داخل منذ ${fmt(uptime(b))}` : b.status === 'queued' ? '⏳ بالطابور' : '🟡 يدخل'}`).join('\n')
+            : 'ماكو بوتات شغالة هسه.',
+        },
+      );
+    return message.reply({ embeds: [e] });
   }
 }
 
-module.exports = { lineBot, handleLineBot, handleModal, init };
+/* ---------------- التشغيل ---------------- */
+function init(client) {
+  setInterval(() => bots.forEach((b) => tick(client, b)), TICK);
+  client.on('messageCreate', (msg) => handleMessage(msg));
+}
+
+module.exports = { init, handleMessage };
