@@ -1,4 +1,4 @@
-cogs/lineBots.js — discord.js v14 + Node 18+ (التشغيل الفعلي للكلاينت يحتاج Windows)
+// cogs/lineBots.js — discord.js v14 + Node 18+ (التشغيل الفعلي للكلاينت يحتاج Windows)
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
