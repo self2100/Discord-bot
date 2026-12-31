@@ -126,7 +126,6 @@ const commandRegistry = buildCommandRegistry([
     logsModule,
     spyModule,
     botControl,
-    lineBotsModule, // 🤖 أمر /line-bot (add / list / remove)
     safeRequire('./cogs/tickets.js'),
     safeRequire('./cogs/leveling.js'),
     safeRequire('./cogs/joinMessage.js'),
@@ -150,7 +149,7 @@ client.once('ready', async () => {
         "boost",
         "botControl",
         "clear",
-        "economy", // ✅ كان محمّل باللوق فقط بدون ربط أوامره — تم ربطه الآن أعلاه
+        "economy",
         "joinMessage",
         "leave",
         "leveling",
@@ -242,7 +241,12 @@ client.once('ready', async () => {
 
     // 🤖 تشغيل فحص بوتات روبلوكس (لاين)
     try {
-        lineBotsModule.init(client);
+        if (lineBotsModule && typeof lineBotsModule.init === 'function') {
+            lineBotsModule.init(client);
+            console.log("✅ تم تشغيل lineBots");
+        } else {
+            console.log("⚠️ lineBotsModule غير محمّل أو ما فيه دالة init — تأكد إن الملف cogs/lineBots.js موجود");
+        }
     } catch (e) {
         console.log(`❌ فشل تشغيل lineBots: ${e.message}`);
     }
@@ -488,7 +492,7 @@ client.on('interactionCreate', async interaction => {
         }
     }
 
-    // ✅ معالجة أوامر السلاش (/) — هذا كان ناقص وهو سبب "The application did not respond"
+    // ✅ معالجة أوامر السلاش (/)
     if (interaction.isChatInputCommand()) {
         const handler = commandRegistry.get(interaction.commandName);
         if (handler) {
@@ -588,7 +592,9 @@ client.on('interactionCreate', async interaction => {
                 await messengerModule.handleModal(interaction);
             } else if (interaction.customId.startsWith('lb_')) {
                 // 🤖 نافذة إضافة بوت روبلوكس (لاين)
-                await lineBotsModule.handleModal(interaction);
+                if (lineBotsModule && typeof lineBotsModule.handleModal === 'function') {
+                    await lineBotsModule.handleModal(interaction);
+                }
             } else if (interaction.customId.startsWith('cp_')) {
                 if (controlPanelModule) await controlPanelModule.handleModal(interaction);
             }
