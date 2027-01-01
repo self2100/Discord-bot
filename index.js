@@ -45,6 +45,7 @@ const roleGrantModule = safeRequire('./cogs/role_grant.js'); // 🎭 !r @member 
 const taanifModule = safeRequire('./cogs/taanif.js'); // 🔇 !تعنيف : auto-delete every message from a member
 const controlPanelModule = safeRequire('./cogs/control_panel.js'); // 🎛️ !start button panel
 const setupServerModule = safeRequire('./cogs/setup_server.js'); // 🛠️ !setup_server: إنشاء رومات + كتابة رسالة
+const azkarModule = safeRequire('./cogs/azkar.js'); // 🕌 /setup_azkar: ذكر عشوائي كل ساعة
 
 const OWNER_ID = "1567749813993345142";
 const PREFIX = "!";
@@ -126,6 +127,8 @@ const commandRegistry = buildCommandRegistry([
     logsModule,
     spyModule,
     botControl,
+    azkarModule, // 🕌 أمر /setup_azkar
+    lineBotsModule, // 🤖 أمر /line-bot (add / list / remove)
     safeRequire('./cogs/tickets.js'),
     safeRequire('./cogs/leveling.js'),
     safeRequire('./cogs/joinMessage.js'),
@@ -149,7 +152,7 @@ client.once('ready', async () => {
         "boost",
         "botControl",
         "clear",
-        "economy",
+        "economy", // ✅ كان محمّل باللوق فقط بدون ربط أوامره — تم ربطه الآن أعلاه
         "joinMessage",
         "leave",
         "leveling",
@@ -241,14 +244,16 @@ client.once('ready', async () => {
 
     // 🤖 تشغيل فحص بوتات روبلوكس (لاين)
     try {
-        if (lineBotsModule && typeof lineBotsModule.init === 'function') {
-            lineBotsModule.init(client);
-            console.log("✅ تم تشغيل lineBots");
-        } else {
-            console.log("⚠️ lineBotsModule غير محمّل أو ما فيه دالة init — تأكد إن الملف cogs/lineBots.js موجود");
-        }
+        lineBotsModule.init(client);
     } catch (e) {
         console.log(`❌ فشل تشغيل lineBots: ${e.message}`);
+    }
+
+    // 🕌 تشغيل نظام الأذكار (كل ساعة)
+    try {
+        if (azkarModule && azkarModule.start) azkarModule.start(client);
+    } catch (e) {
+        console.log(`❌ فشل تشغيل نظام الأذكار: ${e.message}`);
     }
 
     console.log(`📋 | عدد أوامر السلاش المربوطة بمعالجاتها: ${commandRegistry.size}`);
@@ -492,7 +497,7 @@ client.on('interactionCreate', async interaction => {
         }
     }
 
-    // ✅ معالجة أوامر السلاش (/)
+    // ✅ معالجة أوامر السلاش (/) — هذا كان ناقص وهو سبب "The application did not respond"
     if (interaction.isChatInputCommand()) {
         const handler = commandRegistry.get(interaction.commandName);
         if (handler) {
@@ -592,9 +597,7 @@ client.on('interactionCreate', async interaction => {
                 await messengerModule.handleModal(interaction);
             } else if (interaction.customId.startsWith('lb_')) {
                 // 🤖 نافذة إضافة بوت روبلوكس (لاين)
-                if (lineBotsModule && typeof lineBotsModule.handleModal === 'function') {
-                    await lineBotsModule.handleModal(interaction);
-                }
+                await lineBotsModule.handleModal(interaction);
             } else if (interaction.customId.startsWith('cp_')) {
                 if (controlPanelModule) await controlPanelModule.handleModal(interaction);
             }
