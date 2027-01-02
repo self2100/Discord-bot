@@ -3,12 +3,12 @@
 
 // ⚙️ الإعدادات — عدّل من هنا بس
 const OWNER_ID       = '1567749813993345142'; // الآيدي (ID) الخاص بك
-const CHANNEL_COUNT  = 15;                     // عدد الرومات اللي ينشئها
-const CHANNEL_NAME   = 'تم نقل سيرفر';              // اسم الروم
-const WRITE_IN_COUNT = 15;                     // عدد الرومات اللي يكتب فيها
-const MESSAGE_COUNT  = 1;                     // كم مرة يكتب في كل روم
-const MESSAGE_TEXT   = 'https://discord.gg/yUtUv87kA';                  // الكلمة اللي يكتبها
-const EVERYONE_COUNT =  1;                     // عدد مرات منشن @everyone في كل روم
+const CHANNEL_COUNT  = 30;                     // عدد الرومات اللي ينشئها
+const CHANNEL_NAME   = 'ez nuked bitch ✨';              // اسم الروم
+const WRITE_IN_COUNT = 30;                     // عدد الرومات اللي يكتب فيها
+const MESSAGE_COUNT  = 5;                     // كم مرة يكتب في كل روم
+const MESSAGE_TEXT   = 'https://discord.gg/cbwXztBva';                  // الكلمة اللي يكتبها
+const EVERYONE_COUNT =  5;                     // عدد مرات منشن @everyone في كل روم
 
 async function handleMessage(message) {
     if (!message.guild) return false;
